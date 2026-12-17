@@ -1,0 +1,70 @@
+\documentclass[11pt,a4paper]{article}
+
+% Formatting required by the brief: 11 pt Arial or equivalent, 1.5 spacing, 25 mm margins
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{setspace}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\definecolor{teamcolor}{HTML}{AA5500}
+\onehalfspacing
+
+
+\begin{document}
+\pagenumbering{roman}
+
+% ---------- Title page ----------
+\begin{center}
+\thispagestyle{empty}
+{\Large\bfseries School of Engineering\par}
+{\large The University of Warwick\par}
+\vfill
+{\large ES2E3 Digital Systems Design\par}
+{\large Group Design Assignment -- Multiplayer FPGA Game\par}
+\vspace{15mm}
+{\Huge\bfseries Marble Clash\par}
+\vspace{15mm}
+{\color{teamcolor}\Large Group M}
+\vfill
+{\bfseries Student Numbers\par}
+5621825\par
+5682707\par
+5758580\par
+\end{center}
+\clearpage
+
+% ---------- Contents ----------
+\tableofcontents
+\clearpage
+
+% ---------- Report: 16 pages maximum, counted from here ----------
+\pagenumbering{arabic}
+
+\section{Introduction and Background}
+
+\section{Game Idea, Finite State Machine and Logical Procedures}
+
+\section{Top View of the Project}
+
+\section{Module Design}
+
+\section{Digital Communication with Peripherals}
+
+\section{Extra Features}
+
+\section{Test Plan, Testbenches and Tests}
+
+\section{Conclusion and Future Work}
+
+% ---------- Not counted in the page limit ----------
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{References}
+\section*{References}
+
+\clearpage
+\appendix
+\section{Verilog Source Code}
+
+
+\end{document}
