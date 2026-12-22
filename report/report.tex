@@ -6,6 +6,8 @@
 \usepackage{setspace}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
 \definecolor{teamcolor}{HTML}{AA5500}
 \onehalfspacing
 
@@ -43,6 +45,36 @@
 \section{Introduction and Background}
 
 \section{Game Idea, Finite State Machine and Logical Procedures}
+
+\subsection{Game Concept and Rules}
+\label{sec:concept}
+
+Marble Clash is a 1v1 battle game played on two Nexys A7 boards connected to each other via an Ethernet cable, and each board is connected to its own monitor via a VGA cable. Each player controls their marble by tilting the board, the accelerometers measure the tilt, and the marbles accelerate in the respective direction. The greater the tilt, the greater the acceleration in that direction. The game is played on an 18x10 grid of different configurable tiles, and the goal is to get to 5 points before your opponent.
+
+At the start of the round, marbles are placed in their initial positions, with the blue marble indicating the player's own and the red marble indicating the opponent's. Both players start with 3 lives each, and pressing BTNL performs a dash that if it hits the opponent, subtracts one of their lives. The dash is always performed in the direction of acceleration, lasts $\frac{2}{3}$ of a second, and has a cooldown of 3 seconds after being pressed. Once anyone is hit with a dash, the attacker stops, their opponent is knocked away and gains invincibility for one second. If both players dash into each other, they both stop, and neither of them loses a life. A marble that touches lava with its centre loses all its lives instantly. A round ends when either of the players loses all their lives and their opponent scores a point. First to 5 points wins.
+
+Each tile is one of the four types. Floor gives normal tilt control and friction. Walls are solid blocks that marbles bounce off at half their speed; the same applies to the arena borders. Lava kills marbles immediately, as described above. Ice removes all control over the marble, except for dashing. These tiles can be placed anywhere on the map using the map editor.
+
+\subsection{Controls}
+\label{sec:controls}
+
+\begin{table}[htbp]
+    \centering
+    \setstretch{1.0}
+    \begin{tabularx}{\textwidth}{@{}l X X X@{}}
+        \toprule
+        \textbf{Input} & \textbf{Play} & \textbf{Pause menu} & \textbf{Map editor} \\
+        \midrule
+        Tilt       & Accelerate the marble & No effect & No effect \\
+        BTNL       & Dash in the direction of tilt & No effect & No effect \\
+        BTNU       & Pause & Continue & No effect \\
+        BTNC       & No effect & Start a new game & No effect \\
+        BTND       & No effect & Open the map editor & Exit and restart the match \\
+        BTNR       & Calibrate: store current tilt as level & Next speed: slow, normal, fast & Reset to the default map \\
+        Keypad PCB & No effect & No effect & Change the tile: floor, wall, lava, ice \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
 
 \section{Top View of the Project}
 
