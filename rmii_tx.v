@@ -19,11 +19,11 @@ module rmii_tx #(
     // The frame up to the CRC. Byte 0 is in the lowest bits so it shifts out first,
     // which is why this reads backwards: preamble on the right, payload on the left.
     wire [8*(HEAD+N)-1:0] frame = {payload,
-                                   8'hB5, 8'h88,                              // type 0x88B5
-                                   8'h01, 8'h00, 8'h00, 8'h00, 8'h00, 8'h02,  // src MAC
-                                   {6{8'hFF}},                                // dest MAC
-                                   8'hD5,                                     // SFD
-                                   {7{8'h55}}};                               // preamble
+                                   8'hB5, 8'h88, // type 0x88B5
+                                   8'h01, 8'h00, 8'h00, 8'h00, 8'h00, 8'h02, // src MAC
+                                   {6{8'hFF}}, // dest MAC
+                                   8'hD5, // SFD
+                                   {7{8'h55}}}; // preamble
 
     reg [8*(HEAD+N)-1:0] sr;               // frame being shifted out
     reg [31:0]           crc;

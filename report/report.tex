@@ -57,7 +57,9 @@
     \subsection{Inter-Board Communication}
     \label{sec:comms-background}
     % ~150 words
-    
+    The two boards are communicating via Ethernet. 
+
+
     \subsection{Design Flow Compared with Industry and ASIC Practice}
     \label{sec:design-flow}
     % ~180 words + comparison table
@@ -152,11 +154,39 @@
     
     \subsection{Ethernet Link: Framing and Timing}
     \label{sec:ethernet}
-    % 0.75 page
+    % 1 page
+    The FPGA only sends and receives digital data and the physical layer (PHY) chip of the board handles the analogue part of communication. The FPGA is connected to its PHY by the Reduced Media-Independent Interface (RMII), carrying one dibit (2 bits) per clock in each direction, so at 50 MHz the communication speed is 100 Mb/s. An Ethernet cable connects the PHYs of the two boards. Data is sent on the posedge of \texttt{clk}, while PHY uses \texttt{ETH\_REFCLK}, which is also 50 MHz but shifted 45$^\circ$ or 2.5 ns (\texttt{clk\_wiz} output \texttt{clk\_out2}), so that the PHY does not sample data while it is changing. The PHY is held in reset until 1 ms after the clocks are stable.
+
+    Every 1 ms (50,000 clocks) each board sends one 72-byte frame, structured as shown in Table~\ref{tab:eth-frame}. A frame takes 288 clocks (5.76 \textmu s), so the link is busy for about 0.6\% of the time. Sending and receiving use separate wires, so both boards can transmit at the same time. 
+    \begin{table}[H]
+    \centering
+    \setstretch{1.0}
+    \caption{Ethernet frame layout in transmission order (4 dibits = 1 byte).}\label{tab:eth-frame}
+        \begin{tabularx}{\textwidth}{@{}l l X l@{}}
+            \toprule
+            \textbf{Field} & \textbf{Size (bytes)} & \textbf{Value (hex, first byte sent on the left)} & \textbf{Dibits} \\
+            \midrule
+            Preamble           & 7  & \texttt{55} $\times$ 7                 & \texttt{000 - 027} \\
+            SFD (start marker) & 1  & \texttt{D5}                            & \texttt{028 - 031} \\
+            Destination MAC    & 6  & \texttt{FF} $\times$ 6 (broadcast)     & \texttt{032 - 055} \\
+            Source MAC         & 6  & \texttt{02:00:00:00:00:01}             & \texttt{056 - 079} \\
+            EtherType          & 2  & \texttt{88 B5} (local experimental)    & \texttt{080 - 087} \\
+            Payload            & 46 & Game data                          & \texttt{088 - 271} \\
+            CRC                & 4  & Computed                               & \texttt{272 - 287} \\
+            Minimum gap        & --- & None, \texttt{tx\_en} low             & \texttt{288 - 335} \\
+            \bottomrule
+        \end{tabularx}
+    \end{table}
+
+    \textbf{Transmitter.} \texttt{rmii\_tx} copies the whole frame into a shift register so that changes to game state do not corrupt data being currently sent. Each clock it sends the lowest dibit and shifts right by 2, so every byte is sent LSB first. The preamble repeats \texttt{01} and the start frame delimiter (SFD) ends that pattern with \texttt{11}, marking the start of meaningful data. The destination MAC address is broadcast, as only one board is listening. The \texttt{02} byte of the source MAC indicates that it is chosen locally. Both boards use the same address, as the receiver does not check it. For more boards, the \texttt{01} byte could be the board number, so that a modified receiver could identify the sender. The payload is 46 bytes as it is the Ethernet minimum.
+
+    \textbf{CRC.} \texttt{crc32\_dibit} computes the standard Ethernet 32-bit cyclic redundancy check (CRC-32) over everything from the destination MAC to the end of the payload, 2 bits per clock, starting at \texttt{FFFFFFFF} and the CRC is sent inverted.
+
+    \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}. It waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 256 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} goes high and the received payload is updated. Otherwise \texttt{bad} goes high and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. 
     
     \subsection{Board Synchronisation and Link Faults}
     \label{sec:sync}
-    % 0.75 page
+    % 0.5 page
 
 \section{Extra Features}
 
