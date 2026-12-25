@@ -141,14 +141,10 @@ module top (
     wire pcbconn;
 
     // ---- Map sync: the board with the map PCB owns the map ----
-    // Only it edits; it sends a third of its map in every frame (whole map every 3 ms)
-    // and the other board copies each third. There is only one PCB, and JD_MISO has a
+    // Only it edits; it sends its whole map in every frame
+    // and the other board copies it. There is only one PCB, and JD_MISO has a
     // pull-down, so a board without it never reports one.
     wire [359:0] map_out;
-    reg  [1:0]   map_tx_idx = 2'd0;   // third sent in the next frame
-    always @(posedge clk)
-        if (timer == 0) map_tx_idx <= (map_tx_idx == 2'd2) ? 2'd0 : map_tx_idx + 2'd1;
-    wire [119:0] map_tx_chunk = map_out[map_tx_idx * 120 +: 120];
 
     // ---- Marble speed: 0 = slow, 1 = normal, 2 = fast. Shared by both boards ----
     // Declared here, above rmii_tx, because the payload sends them.
@@ -156,17 +152,17 @@ module top (
     reg        spd_t     = 1'b0;  // my "speed changed" toggle bit
     
     
-    rmii_tx tx (
+    rmii_tx #(.N(59)) tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
-        // [367:232] zero padding up to the 46-byte Ethernet minimum
-        // Map sync: [231:112] a third of the map, [111:110] which third, [109] 1 = I own the map
+        // [471:470] zero padding up to a whole byte
+        // Map sync: [469:110] the map, [109] 1 = I own the map
         // [108] speed toggle
         // Game flow (player 0's copy is the one used): [107] respawn_t, [106] match_over,
         //   [105:100] scores {p1, p0}, [99:91] state countdown, [90:88] state
         // [87:86] speed, [85] map reset, [84] flash, [83] map config, [82] new game, [81] pause,
         // [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({136'd0, map_tx_chunk, map_tx_idx, pcbconn, spd_t, respawn_t, match_over, p1_score, p0_score, state_cd, state,
+        .payload ({2'd0, map_out, pcbconn, spd_t, respawn_t, match_over, p1_score, p0_score, state_cd, state,
                    speed, mr_s, blkflash, me_s, ng_s, pause_s,
                    blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
         .tx_en   (ETH_TXEN),
@@ -176,8 +172,8 @@ module top (
 
     // Receive, show the other board's switches, count good and bad frames
     wire         ok, bad;
-    wire [367:0] rx_payload;
-    rmii_rx rx (
+    wire [471:0] rx_payload;
+    rmii_rx #(.N(59)) rx (
         .clk     (clk),
         .crs_dv  (ETH_CRSDV),
         .rxd     (ETH_RXD),
@@ -325,8 +321,7 @@ module top (
         .pcb_ok(pcbconn | rx_payload[109]),
         .map_out(map_out),
         .map_wr(map_wr),
-        .map_idx(rx_payload[111:110]),
-        .map_chunk(rx_payload[231:112]),
+        .map_chunk(rx_payload[469:110]),
         .state(state),
         .timer(state_cd),
         .match_over(match_over),
