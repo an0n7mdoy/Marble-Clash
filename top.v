@@ -108,7 +108,6 @@ module top (
     reg       twome    = 1'b0;
     reg       twomr    = 1'b0;
 
-    reg twopcbconn = 1'b0;
 
     // game flow, from game_fsm
     wire [2:0] state;
@@ -160,15 +159,16 @@ module top (
     rmii_tx tx (
         .clk     (clk),
         .start   (ETH_RSTN && timer == 0),
-        // Map sync: [245:126] a third of the map, [125:124] which third, [123] 1 = I own the map
-        // [122] speed toggle
-        // Game flow (player 0's copy is the one used): [121] respawn_t, [120] match_over,
-        //   [119:114] scores {p1, p0}, [113:105] state countdown, [104:102] state
-        // [101:100] speed, [99] map reset, [98] flash, [97] pcb, [96] map config, [95] new game, [94:85] spare, [84] pause,
-        // [83:81] spare, [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
-        .payload ({122'd0, map_tx_chunk, map_tx_idx, pcbconn, spd_t, respawn_t, match_over, p1_score, p0_score, state_cd, state,
-                   speed, mr_s, blkflash, pcbconn, me_s, ng_s, 10'd0, pause_s,
-                   3'd0, blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
+        // [367:232] zero padding up to the 46-byte Ethernet minimum
+        // Map sync: [231:112] a third of the map, [111:110] which third, [109] 1 = I own the map
+        // [108] speed toggle
+        // Game flow (player 0's copy is the one used): [107] respawn_t, [106] match_over,
+        //   [105:100] scores {p1, p0}, [99:91] state countdown, [90:88] state
+        // [87:86] speed, [85] map reset, [84] flash, [83] map config, [82] new game, [81] pause,
+        // [80:79] lives, [78:71] dash, [70] hit, [69:46] velx, [45:22] vely, [21:0] pos
+        .payload ({136'd0, map_tx_chunk, map_tx_idx, pcbconn, spd_t, respawn_t, match_over, p1_score, p0_score, state_cd, state,
+                   speed, mr_s, blkflash, me_s, ng_s, pause_s,
+                   blklives, blkdash_cd, blkhit, blkvel_x, blkvel_y, blkpos}),
         .tx_en   (ETH_TXEN),
         .txd     (ETH_TXD),
         .busy    ()
@@ -210,9 +210,9 @@ module top (
     wire [1:0] next_spd  = (speed == 2'd2) ? 2'd0 : speed + 2'd1;
 
     always @(posedge clk) begin
-        if (ok && rx_payload[122] != two_spd_t) begin
-            two_spd_t <= rx_payload[122];      // the other player picked a speed
-            speed     <= rx_payload[101:100];
+        if (ok && rx_payload[108] != two_spd_t) begin
+            two_spd_t <= rx_payload[108];      // the other player picked a speed
+            speed     <= rx_payload[87:86];
         end
         if (timer == 0 && ms == 0 && state == S_MENU && press[3]) begin   // BTNR, once per press
             speed <= next_spd;                 // I picked a speed (wins over a frame in the same clock)
@@ -220,7 +220,7 @@ module top (
         end
     end
     
-    wire pcb_ok = pcbconn | twopcbconn;
+
     
     reg [15:0] good_count = 0, bad_count = 0;
     
@@ -230,19 +230,18 @@ module top (
         mrow    <= mrowbtn;
         mcol    <= mcolbtn;
     end
-    wire map_wr = ok && rx_payload[123] && !pcbconn;
+    wire map_wr = ok && rx_payload[109] && !pcbconn;
     always @(posedge clk) begin
         if (!ETH_RSTN) begin
             good_count <= 0;
             bad_count  <= 0;
         end else begin
             if (ok) begin
-                twomr      <= rx_payload[99];
-                twoflash   <= rx_payload[98];
-                twopcbconn <= rx_payload[97];
-                twome      <= rx_payload[96];
-                twong      <= rx_payload[95];
-                twopause   <= rx_payload[84];
+                twomr      <= rx_payload[85];
+                twoflash   <= rx_payload[84];
+                twome      <= rx_payload[83];
+                twong      <= rx_payload[82];
+                twopause   <= rx_payload[81];
                 twolives   <= rx_payload[80:79];
                 twodash_cd <= rx_payload[78:71];
                 twohit     <= rx_payload[70];
@@ -275,11 +274,11 @@ module top (
         .req_two      ({twome, twong, twopause}),
         .my_lives     (blklives),
         .two_lives    (twolives),
-        .rx_state     (rx_payload[104:102]),
-        .rx_timer     (rx_payload[113:105]),
-        .rx_scores    (rx_payload[119:114]),
-        .rx_match_over(rx_payload[120]),
-        .rx_respawn_t (rx_payload[121]),
+        .rx_state     (rx_payload[90:88]),
+        .rx_timer     (rx_payload[99:91]),
+        .rx_scores    (rx_payload[105:100]),
+        .rx_match_over(rx_payload[106]),
+        .rx_respawn_t (rx_payload[107]),
         .state        (state),
         .timer        (state_cd),
         .p0_score     (p0_score),
@@ -323,11 +322,11 @@ module top (
         .mcol(mcol),
         .mchange(mchange),
         .mapreset({twomr, mr_s}),
-        .pcb_ok(pcb_ok),
+        .pcb_ok(pcbconn | rx_payload[109]),
         .map_out(map_out),
         .map_wr(map_wr),
-        .map_idx(rx_payload[125:124]),
-        .map_chunk(rx_payload[245:126]),
+        .map_idx(rx_payload[111:110]),
+        .map_chunk(rx_payload[231:112]),
         .state(state),
         .timer(state_cd),
         .match_over(match_over),
