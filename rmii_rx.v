@@ -15,12 +15,17 @@ module rmii_rx #(
 
     localparam BYTES = 14 + N + 4;         // bytes after the SFD: MACs, type, payload, CRC
 
-    // Register the PHY outputs straight off the pins
-    reg       dv  = 0;
-    reg [1:0] d   = 0;
-    always @(posedge clk) begin
-        dv <= crs_dv;
-        d  <= rxd;
+    // Register the PHY outputs straight off the pins, on the falling edge: with
+    // ETH_REFCLK at 135 deg the PHY data is not yet stable at the rising edge.
+    reg       dv_n = 0, dv = 0;
+    reg [1:0] d_n  = 0, d  = 0;
+    always @(negedge clk) begin
+        dv_n <= crs_dv;
+        d_n  <= rxd;
+    end
+    always @(posedge clk) begin            // back to the rising edge
+        dv <= dv_n;
+        d  <= d_n;
     end
 
     reg [8*BYTES-1:0] sr;                  // received bytes, byte 0 ends up lowest

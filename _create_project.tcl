@@ -60,7 +60,7 @@ add_files -norecurse [file join $root warp.mem]
 add_files -norecurse [file join $root shadow.mem]
 
 # ---------------- Clocking Wizard (clk_wiz_0) ----------------
-# clk_out1 = 50 MHz (system), clk_out2 = 50 MHz @ 45 deg (Ethernet PHY),
+# clk_out1 = 50 MHz (system), clk_out2 = 50 MHz @ 135 deg (Ethernet PHY),
 # clk_out3 = 106.47 MHz requested (pixel clock, Vivado gives 106.25), locked on.
 create_ip -name clk_wiz -vendor xilinx.com -library ip -module_name clk_wiz_0
 set_property -dict [list \
@@ -71,7 +71,7 @@ set_property -dict [list \
     CONFIG.CLKOUT3_USED               {true}    \
     CONFIG.CLKOUT1_REQUESTED_OUT_FREQ {50.000}  \
     CONFIG.CLKOUT2_REQUESTED_OUT_FREQ {50.000}  \
-    CONFIG.CLKOUT2_REQUESTED_PHASE    {45.000}  \
+    CONFIG.CLKOUT2_REQUESTED_PHASE    {135.000} \
     CONFIG.CLKOUT3_REQUESTED_OUT_FREQ {106.470} \
     CONFIG.USE_RESET                  {false}   \
     CONFIG.USE_LOCKED                 {true}    \
