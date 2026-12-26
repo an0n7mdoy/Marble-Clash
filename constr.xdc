@@ -241,6 +241,16 @@ set_property -dict { PACKAGE_PIN D5    IOSTANDARD LVCMOS33 } [get_ports { ETH_RE
 set_property IOB TRUE [get_ports { ETH_TXEN ETH_TXD[*] ETH_CRSDV ETH_RXD[*] }];
 ##Quad SPI Flash
 
+## Ethernet PHY timing (LAN8720A Rev 1.4, Table 5.10, REF_CLK In Mode)
+create_generated_clock -name eth_refclk_pin -divide_by 1 -source [get_pins -hier -filter {NAME =~ *mmcm_adv_inst/CLKOUT1}] [get_ports ETH_REFCLK]
+set_output_delay -clock eth_refclk_pin -max 4.0 [get_ports {ETH_TXEN ETH_TXD[*]}]
+set_output_delay -clock eth_refclk_pin -min -1.5 [get_ports {ETH_TXEN ETH_TXD[*]}]
+set_input_delay -clock eth_refclk_pin -max 14.0 [get_ports {ETH_RXD[*]}]
+set_input_delay -clock eth_refclk_pin -min 3.0 [get_ports {ETH_RXD[*]}]
+# RXD is captured on the second falling edge after REFCLK (7.5 ns -> 30 ns).
+# No matching -hold: the default hold check is the correct one here.
+set_multicycle_path 2 -setup -from [get_ports {ETH_RXD[*]}]
+
 #set_property -dict { PACKAGE_PIN K17   IOSTANDARD LVCMOS33 } [get_ports { QSPI_DQ[0] }]; #IO_L1P_T0_D00_MOSI_14 Sch=qspi_dq[0]
 #set_property -dict { PACKAGE_PIN K18   IOSTANDARD LVCMOS33 } [get_ports { QSPI_DQ[1] }]; #IO_L1N_T0_D01_DIN_14 Sch=qspi_dq[1]
 #set_property -dict { PACKAGE_PIN L14   IOSTANDARD LVCMOS33 } [get_ports { QSPI_DQ[2] }]; #IO_L2P_T0_D02_14 Sch=qspi_dq[2]

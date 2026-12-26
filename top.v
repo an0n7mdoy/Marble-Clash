@@ -30,7 +30,7 @@ module top (
     input  wire       JD_MISO,
     output reg LED16_B, LED16_G, LED16_R, LED17_B, LED17_G, LED17_R
 );
-    // Clocking Wizard IP: clk_out1 = 50 MHz, clk_out2 = 50 MHz at 45 deg (to the PHY)
+    // Clocking Wizard IP: clk_out1 = 50 MHz, clk_out2 = 50 MHz at 135 deg (to the PHY)
     wire clk, locked, pixclk;
     clk_wiz_0 clocks (
         .clk_in1  (CLK100MHZ),
