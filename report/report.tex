@@ -162,9 +162,8 @@
     % 1 page
     The FPGA only sends and receives digital data and the physical layer (PHY) chip of the board handles the analogue part of communication. The FPGA is connected to its PHY by the Reduced Media-Independent Interface (RMII), carrying one dibit (2 bits) per clock in each direction, so at 50 MHz the communication speed is 100 Mb/s \citep{lan8720a}. An Ethernet cable connects the PHYs of the two boards. 
     
-    Data is sent on the posedge of \texttt{clk}, while PHY uses \texttt{ETH\_REFCLK}, which is also 50 MHz but shifted 135$^\circ$ or 7.5 ns (\texttt{clk\_wiz} output \texttt{clk\_out2}), so that the PHY does not sample data while it is changing and to meet delay requirements outlined in the datasheet \citep{lan8720a}. 
-    The shift of 135$^\circ$ passes both setup and hold requirements for both transmit and receive, with the worst stacks all positive, \color{red} as seen in the timing report. 
-    \color{black} Using a significantly smaller or larger shift would fail at least one of four timing checks. 
+    Data is sent on the rising edge of \texttt{clk}, while PHY uses \texttt{ETH\_REFCLK}, which is also 50 MHz but shifted 135$^\circ$ or 7.5 ns (\texttt{clk\_wiz} output \texttt{clk\_out2}), so that the PHY does not sample data while it is changing and to meet delay requirements outlined in the datasheet \citep{lan8720a}. 
+    The shift of 135$^\circ$ passes both setup and hold requirements for both transmit and receive, with the worst slacks all positive (Table~\ref{tab:eth-timing}, Appendix~\ref{app:eth-timing}). Using a significantly smaller or larger shift would fail at least one of four timing checks. 
     On receiving Ethernet data, PHY handles the clock recovery, first writing the data to a small FIFO elastic buffer, reading them out to the FPGA using the FPGA's \texttt{ETH\_REFCLK} \citep{lan8720a}. The PHY is held in reset until 1 ms after the clocks are stable.
 
     Every 1 ms (50,000 clocks) each board sends one 85-byte frame, structured as shown in Table~\ref{tab:eth-frame}. A frame takes 340 clocks (6.80 \textmu s), so the link is busy for about 0.7\% of the time. Sending and receiving use separate wires, so both boards can transmit at the same time. Transferring data at 1 kHz instead of on every game tick (60 Hz) has several gains: it mitigates the harm from corrupted data, as there are around 16 Ethernet frames for every game tick, so even several lost frames are harmless, as the next one delivers current game state; the whole map transfers in 1 ms instead of 16.7 ms at 60 Hz; a broken link is found quickly and safely, requiring 50 ms of no data (50 frames) to be triggered, and not 3 frames, as it would be at 60 Hz. Cost of 1 kHz transfer is almost zero due to the small payload, so the link is busy for only 0.7\% of the time.
@@ -189,9 +188,9 @@
 
     \textbf{Transmitter.} \texttt{rmii\_tx} copies the whole frame into a shift register so that changes to game state do not corrupt data being currently sent. Each clock it sends the lowest dibit and shifts right by 2, so every byte is sent LSB first. The preamble repeats \texttt{01} and the start frame delimiter (SFD) ends that pattern with \texttt{11}, marking the start of meaningful data. The destination MAC address is broadcast, as only one board is listening. The \texttt{02} byte of the source MAC indicates that it is chosen locally. Both boards use the same address, as the receiver does not check it. For more boards, the \texttt{01} byte could be the board number, so that a modified receiver could identify the sender. The payload is 59 bytes, to fit the state of the game and the whole map.
 
-    \textbf{CRC.} \texttt{crc32\_dibit} computes the standard Ethernet 32-bit cyclic redundancy check (CRC-32) over everything from the destination MAC to the end of the payload, 2 bits per clock, starting at \texttt{FFFFFFFF} and the CRC is sent inverted. The frame and CRC format are structured as defined in the IEEE ethernet standards \citep{ieee8023}.
+    \textbf{CRC.} \texttt{crc32\_dibit} computes the standard Ethernet 32-bit cyclic redundancy check (CRC-32) over everything from the destination MAC to the end of the payload, 2 bits per clock, starting at \texttt{FFFFFFFF} and the CRC is sent inverted. The frame and CRC format are structured as defined in the IEEE Ethernet standards \citep{ieee8023}.
 
-    \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk} falling edge, and a second set of registers moves them to the rising edge. \citet{lan8720a} outlines PHY's maximum output delay of 14 ns. Added to 7.5 ns clock delay makes the delay 21.5 ns, so capturing at posedge (20 ns) may introduce unstable data, and capturing on negedge (30 ns) makes it safe. It waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 308 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} pulses and the received payload is updated. Otherwise \texttt{bad} pulses and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. EtherType is checked to ensure that we are getting game data, and not some other data from another device. CRC only checks for the frame's integrity, not its correctness or origin, requiring to check EtherType as well.
+    \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}'s falling edge, and a second set of registers moves them to the rising edge. \citet{lan8720a} outlines PHY's maximum output delay of 14 ns. Added to 7.5 ns clock delay makes the delay 21.5 ns, so capturing at rising edge (20 ns) may introduce unstable data, and capturing on falling edge (30 ns) makes it safe. \texttt{rmii\_rx} waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 308 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} pulses and the received payload is updated. Otherwise \texttt{bad} pulses and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. EtherType is checked to ensure that we are getting game data, and not some other data from another device. CRC only checks for the frame's integrity, not its correctness or origin, requiring to check EtherType as well.
     
     \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. All of the buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
 
@@ -275,6 +274,275 @@
 \appendix
 \section{AI Declaration}
 \section{Verilog Source Code}
+
+\clearpage
+\section{Ethernet Timing Report}
+\label{app:eth-timing}
+Post-route static timing results for the RMII pins, from the Vivado 2024.2 timing summary of the routed design (26 December 2026, 16:36). The paths are constrained with the LAN8720A datasheet limits \citep{lan8720a}. Table~\ref{tab:eth-timing} gives the worst slack for each check, and the path summaries follow. The cell-by-cell delay tables are left out, and long lines are wrapped. Board trace delays are not included, and \texttt{ETH\_CRSDV} is not constrained, as the PHY asserts it asynchronously.
+
+\begin{table}[H]
+    \centering
+    \caption{Worst slack at the Ethernet pins (positive means the timing is met).}\label{tab:eth-timing}
+    \begin{tabular}{@{}l l r r@{}}
+        \toprule
+        \textbf{Direction} & \textbf{Check} & \textbf{Worst slack (ns)} & \textbf{Failing paths} \\
+        \midrule
+        Transmit & Setup & $+$2.594 & 0 of 3 \\
+        Transmit & Hold & $+$9.708 & 0 of 3 \\
+        Receive & Setup & $+$1.867 & 0 of 2 \\
+        Receive & Hold & $+$1.455 & 0 of 2 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Transmit setup}
+\label{app:tx-setup}
+{\singlespacing\scriptsize
+\begin{verbatim}
+Slack (MET) :             2.594ns  (required time - arrival time)
+  Source:                 tx/txd_reg[1]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXD[1]
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Max at Fast Process Corner
+  Requirement:            7.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@0.000ns)
+  Data Path Delay:        1.702ns  (logic 1.701ns (99.941%)  route 0.001ns (0.059%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           4.000ns
+  Clock Path Skew:        1.002ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.826ns = ( 8.326 - 7.500 )
+    Source Clock Delay      (SCD):    -0.733ns
+    Clock Pessimism Removal (CPR):    -0.557ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+
+Slack (MET) :             2.604ns  (required time - arrival time)
+  Source:                 tx/txd_reg[0]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXD[0]
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Max at Fast Process Corner
+  Requirement:            7.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@0.000ns)
+  Data Path Delay:        1.692ns  (logic 1.691ns (99.941%)  route 0.001ns (0.059%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           4.000ns
+  Clock Path Skew:        1.001ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.826ns = ( 8.326 - 7.500 )
+    Source Clock Delay      (SCD):    -0.732ns
+    Clock Pessimism Removal (CPR):    -0.557ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+
+Slack (MET) :             2.618ns  (required time - arrival time)
+  Source:                 tx/tx_en_reg/C
+                            (rising edge-triggered cell FDSE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXEN
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Max at Fast Process Corner
+  Requirement:            7.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@0.000ns)
+  Data Path Delay:        1.677ns  (logic 1.676ns (99.940%)  route 0.001ns (0.060%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           4.000ns
+  Clock Path Skew:        1.001ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.826ns = ( 8.326 - 7.500 )
+    Source Clock Delay      (SCD):    -0.732ns
+    Clock Pessimism Removal (CPR):    -0.557ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+\end{verbatim}
+}
+
+\subsection{Transmit hold}
+\label{app:tx-hold}
+{\singlespacing\scriptsize
+\begin{verbatim}
+Slack (MET) :             9.708ns  (arrival time - required time)
+  Source:                 tx/tx_en_reg/C
+                            (rising edge-triggered cell FDSE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXEN
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Min at Slow Process Corner
+  Requirement:            -12.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@20.000ns)
+  Data Path Delay:        3.819ns  (logic 3.818ns (99.974%)  route 0.001ns (0.026%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           -1.500ns
+  Clock Path Skew:        4.905ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    4.009ns = ( 11.509 - 7.500 )
+    Source Clock Delay      (SCD):    -1.291ns = ( 18.709 - 20.000 )
+    Clock Pessimism Removal (CPR):    0.395ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+
+Slack (MET) :             9.723ns  (arrival time - required time)
+  Source:                 tx/txd_reg[0]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXD[0]
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Min at Slow Process Corner
+  Requirement:            -12.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@20.000ns)
+  Data Path Delay:        3.833ns  (logic 3.832ns (99.974%)  route 0.001ns (0.026%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           -1.500ns
+  Clock Path Skew:        4.905ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    4.009ns = ( 11.509 - 7.500 )
+    Source Clock Delay      (SCD):    -1.291ns = ( 18.709 - 20.000 )
+    Clock Pessimism Removal (CPR):    0.395ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+
+Slack (MET) :             9.731ns  (arrival time - required time)
+  Source:                 tx/txd_reg[1]/C
+                            (rising edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Destination:            ETH_TXD[1]
+                            (output port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Path Group:             eth_refclk_pin
+  Path Type:              Min at Slow Process Corner
+  Requirement:            -12.500ns  (eth_refclk_pin rise@7.500ns - clk_out1_clk_wiz_0_1 rise@20.000ns)
+  Data Path Delay:        3.843ns  (logic 3.842ns (99.974%)  route 0.001ns (0.026%))
+  Logic Levels:           1  (OBUF=1)
+  Output Delay:           -1.500ns
+  Clock Path Skew:        4.907ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    4.009ns = ( 11.509 - 7.500 )
+    Source Clock Delay      (SCD):    -1.293ns = ( 18.707 - 20.000 )
+    Clock Pessimism Removal (CPR):    0.395ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+\end{verbatim}
+}
+
+\subsection{Receive setup}
+\label{app:rx-setup}
+{\singlespacing\scriptsize
+\begin{verbatim}
+Slack (MET) :             1.867ns  (required time - arrival time)
+  Source:                 ETH_RXD[0]
+                            (input port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Destination:            rx/d_n_reg[0]/D
+                            (falling edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Path Group:             clk_out1_clk_wiz_0_1
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            22.500ns  (clk_out1_clk_wiz_0_1 fall@30.000ns - eth_refclk_pin rise@7.500ns)
+  Data Path Delay:        1.509ns  (logic 1.509ns (100.000%)  route 0.000ns (0.000%))
+  Logic Levels:           1  (IBUF=1)
+  Input Delay:            14.000ns
+  Clock Path Skew:        -4.907ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -1.293ns = ( 8.707 - 10.000 )
+    Source Clock Delay      (SCD):    4.009ns = ( 11.509 - 7.500 )
+    Clock Pessimism Removal (CPR):    0.395ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+  Timing Exception:       MultiCycle Path   Setup -end   2
+
+Slack (MET) :             1.922ns  (required time - arrival time)
+  Source:                 ETH_RXD[1]
+                            (input port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Destination:            rx/d_n_reg[1]/D
+                            (falling edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Path Group:             clk_out1_clk_wiz_0_1
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            22.500ns  (clk_out1_clk_wiz_0_1 fall@30.000ns - eth_refclk_pin rise@7.500ns)
+  Data Path Delay:        1.468ns  (logic 1.468ns (100.000%)  route 0.000ns (0.000%))
+  Logic Levels:           1  (IBUF=1)
+  Input Delay:            14.000ns
+  Clock Path Skew:        -4.894ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    -1.280ns = ( 8.720 - 10.000 )
+    Source Clock Delay      (SCD):    4.009ns = ( 11.509 - 7.500 )
+    Clock Pessimism Removal (CPR):    0.395ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+  Timing Exception:       MultiCycle Path   Setup -end   2
+\end{verbatim}
+}
+
+\subsection{Receive hold}
+\label{app:rx-hold}
+{\singlespacing\scriptsize
+\begin{verbatim}
+Slack (MET) :             1.455ns  (arrival time - required time)
+  Source:                 ETH_RXD[1]
+                            (input port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Destination:            rx/d_n_reg[1]/D
+                            (falling edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Path Group:             clk_out1_clk_wiz_0_1
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            2.500ns  (clk_out1_clk_wiz_0_1 fall@30.000ns - eth_refclk_pin rise@27.500ns)
+  Data Path Delay:        0.236ns  (logic 0.236ns (100.000%)  route 0.000ns (0.000%))
+  Logic Levels:           1  (IBUF=1)
+  Input Delay:            3.000ns
+  Clock Path Skew:        -0.993ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    -0.724ns = ( 9.276 - 10.000 )
+    Source Clock Delay      (SCD):    0.826ns = ( 28.326 - 27.500 )
+    Clock Pessimism Removal (CPR):    -0.557ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+  Timing Exception:       MultiCycle Path   Setup -end   2
+
+Slack (MET) :             1.505ns  (arrival time - required time)
+  Source:                 ETH_RXD[0]
+                            (input port clocked by eth_refclk_pin
+                            {rise@7.500ns fall@17.500ns period=20.000ns})
+  Destination:            rx/d_n_reg[0]/D
+                            (falling edge-triggered cell FDRE clocked by clk_out1_clk_wiz_0_1
+                            {rise@0.000ns fall@10.000ns period=20.000ns})
+  Path Group:             clk_out1_clk_wiz_0_1
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            2.500ns  (clk_out1_clk_wiz_0_1 fall@30.000ns - eth_refclk_pin rise@27.500ns)
+  Data Path Delay:        0.277ns  (logic 0.277ns (100.000%)  route 0.000ns (0.000%))
+  Logic Levels:           1  (IBUF=1)
+  Input Delay:            3.000ns
+  Clock Path Skew:        -1.002ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    -0.733ns = ( 9.267 - 10.000 )
+    Source Clock Delay      (SCD):    0.826ns = ( 28.326 - 27.500 )
+    Clock Pessimism Removal (CPR):    -0.557ns
+  Clock Uncertainty:      0.206ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.157ns
+    Phase Error              (PE):    0.120ns
+  Timing Exception:       MultiCycle Path   Setup -end   2
+\end{verbatim}
+}
+
 
 
 \end{document}
