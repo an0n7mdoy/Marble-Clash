@@ -1,3 +1,8 @@
+% chktex-file 1
+% chktex-file 8
+% chktex-file 12
+% chktex-file 13
+% chktex-file 24
 \documentclass[11pt,a4paper]{article}
 
 % Formatting required by the brief: 11 pt Arial or equivalent, 1.5 spacing, 25 mm margins
@@ -5,6 +10,8 @@
 \renewcommand{\familydefault}{\sfdefault}
 \usepackage[margin=25mm]{geometry}
 \usepackage{setspace}
+% Harvard references: (Author, year) in the text, alphabetical list
+\usepackage[round,authoryear]{natbib}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
 \usepackage{booktabs}
@@ -15,7 +22,6 @@
 \usepackage{float}
 \definecolor{teamcolor}{HTML}{AA5500}
 \onehalfspacing
-
 
 \begin{document}
 \pagenumbering{roman}
@@ -69,7 +75,7 @@
     \subsection{Game Concept and Rules}
     \label{sec:concept}
     
-    Marble Clash is a 1v1 battle game played on two Nexys A7 boards connected to each other via an Ethernet cable, and each board is connected to its own monitor via a VGA cable. Each player controls their marble by tilting the board, the accelerometers measure the tilt, and the marbles accelerate in the respective direction. The greater the tilt, the greater the acceleration in that direction. The game is played on an $18 \times 10$ grid of different configurable tiles, and the goal is to get to 5 points before your opponent.
+    Marble Clash is a 1v1 battle game played on two Nexys A7 boards \citep{nexysa7} connected to each other via an Ethernet cable, and each board is connected to its own monitor via a VGA cable. Each player controls their marble by tilting the board, the accelerometers measure the tilt, and the marbles accelerate in the respective direction. The greater the tilt, the greater the acceleration in that direction. The game is played on an $18 \times 10$ grid of different configurable tiles, and the goal is to get to 5 points before your opponent.
     
     At the start of the round, marbles are placed in their initial positions, with the blue marble indicating the player's own and the red marble indicating the opponent's. Both players start with 3 lives each, and pressing BTNL performs a dash that, if it hits the opponent, subtracts one of their lives. The dash is always performed in the direction of acceleration, lasts $\frac{2}{3}$ of a second, and has a cooldown of 3 seconds after being pressed. Once anyone is hit with a dash, the attacker stops, and their opponent is knocked away and gains invincibility for one second. If both players dash into each other, they bounce apart, and neither of them loses a life. A marble that touches lava with its centre loses all its lives instantly. A round ends when either of the players loses all their lives and their opponent scores a point. First to 5 points wins.
     
@@ -82,7 +88,6 @@
 
     \begin{table}[H]
         \centering
-        \setstretch{1.0}
         \caption{Board controls in each game state.}
         \label{tab:controls}
         \begin{tabularx}{\textwidth}{@{}l X X X@{}}
@@ -155,35 +160,73 @@
     \subsection{Ethernet Link: Framing and Timing}
     \label{sec:ethernet}
     % 1 page
-    The FPGA only sends and receives digital data and the physical layer (PHY) chip of the board handles the analogue part of communication. The FPGA is connected to its PHY by the Reduced Media-Independent Interface (RMII), carrying one dibit (2 bits) per clock in each direction, so at 50 MHz the communication speed is 100 Mb/s. An Ethernet cable connects the PHYs of the two boards. Data is sent on the posedge of \texttt{clk}, while PHY uses \texttt{ETH\_REFCLK}, which is also 50 MHz but shifted 45$^\circ$ or 2.5 ns (\texttt{clk\_wiz} output \texttt{clk\_out2}), so that the PHY does not sample data while it is changing. The PHY is held in reset until 1 ms after the clocks are stable.
+    The FPGA only sends and receives digital data and the physical layer (PHY) chip of the board handles the analogue part of communication. The FPGA is connected to its PHY by the Reduced Media-Independent Interface (RMII), carrying one dibit (2 bits) per clock in each direction, so at 50 MHz the communication speed is 100 Mb/s \citep{lan8720a}. An Ethernet cable connects the PHYs of the two boards. 
+    
+    Data is sent on the posedge of \texttt{clk}, while PHY uses \texttt{ETH\_REFCLK}, which is also 50 MHz but shifted 135$^\circ$ or 7.5 ns (\texttt{clk\_wiz} output \texttt{clk\_out2}), so that the PHY does not sample data while it is changing and to meet delay requirements outlined in the datasheet \citep{lan8720a}. The shift of 135$^\circ$ passes both setup and hold requirements for both transmit and receive, \color{red} as seen in the timing report. \color{black} Using a significantly smaller or larger shift would fail at least one of four delays. On receiving Ethernet data, PHY handles the clock recovery, first writing the data to a small FIFO elastic buffer, reading them out to the FPGA using its own \texttt{ETH\_REFCLK} \citep{lan8720a}. The PHY is held in reset until 1 ms after the clocks are stable.
 
-    Every 1 ms (50,000 clocks) each board sends one 72-byte frame, structured as shown in Table~\ref{tab:eth-frame}. A frame takes 288 clocks (5.76 \textmu s), so the link is busy for about 0.6\% of the time. Sending and receiving use separate wires, so both boards can transmit at the same time. 
+    Every 1 ms (50,000 clocks) each board sends one 85-byte frame, structured as shown in Table~\ref{tab:eth-frame}. A frame takes 340 clocks (6.80 \textmu s), so the link is busy for about 0.7\% of the time. Sending and receiving use separate wires, so both boards can transmit at the same time. Transferring data at 1 kHz instead of on every game tick (60 Hz) has several gains: it mitigates the harm from corrupted data, as there are around 16 Ethernet frames for every game tick, so even several lost frames are harmless, as the next one delivers current game state; the whole map transfers in 1 ms instead of 16.7 ms at 60 Hz; a broken link is found quickly and safely, requiring 50 ms of no data (50 frames) to be triggered, and not 3 frames, as it would be at 60 Hz. Cost of 1 kHz transfer is almost zero due to the small payload, so the link is busy for only 0.7\% of the time.
     \begin{table}[H]
     \centering
-    \setstretch{1.0}
     \caption{Ethernet frame layout in transmission order (4 dibits = 1 byte).}\label{tab:eth-frame}
         \begin{tabularx}{\textwidth}{@{}l l X l@{}}
             \toprule
-            \textbf{Field} & \textbf{Size (bytes)} & \textbf{Value (hex, first byte sent on the left)} & \textbf{Dibits} \\
+            \textbf{Field} & \textbf{Size (Bytes)} & \textbf{Value (hex, first byte sent on the left)} & \textbf{Dibits} \\
             \midrule
             Preamble           & 7  & \texttt{55} $\times$ 7                 & \texttt{000 - 027} \\
             SFD (start marker) & 1  & \texttt{D5}                            & \texttt{028 - 031} \\
             Destination MAC    & 6  & \texttt{FF} $\times$ 6 (broadcast)     & \texttt{032 - 055} \\
             Source MAC         & 6  & \texttt{02:00:00:00:00:01}             & \texttt{056 - 079} \\
             EtherType          & 2  & \texttt{88 B5} (local experimental)    & \texttt{080 - 087} \\
-            Payload            & 46 & Game data                          & \texttt{088 - 271} \\
-            CRC                & 4  & Computed                               & \texttt{272 - 287} \\
-            Minimum gap        & --- & None, \texttt{tx\_en} low             & \texttt{288 - 335} \\
+            Payload            & 59 & Game data                              & \texttt{088 - 323} \\
+            CRC                & 4  & Computed                               & \texttt{324 - 339} \\
+            Minimum gap        & --- & None, \texttt{tx\_en} low             & \texttt{340 - 387} \\
             \bottomrule
         \end{tabularx}
     \end{table}
 
-    \textbf{Transmitter.} \texttt{rmii\_tx} copies the whole frame into a shift register so that changes to game state do not corrupt data being currently sent. Each clock it sends the lowest dibit and shifts right by 2, so every byte is sent LSB first. The preamble repeats \texttt{01} and the start frame delimiter (SFD) ends that pattern with \texttt{11}, marking the start of meaningful data. The destination MAC address is broadcast, as only one board is listening. The \texttt{02} byte of the source MAC indicates that it is chosen locally. Both boards use the same address, as the receiver does not check it. For more boards, the \texttt{01} byte could be the board number, so that a modified receiver could identify the sender. The payload is 46 bytes as it is the Ethernet minimum.
+    \textbf{Transmitter.} \texttt{rmii\_tx} copies the whole frame into a shift register so that changes to game state do not corrupt data being currently sent. Each clock it sends the lowest dibit and shifts right by 2, so every byte is sent LSB first. The preamble repeats \texttt{01} and the start frame delimiter (SFD) ends that pattern with \texttt{11}, marking the start of meaningful data. The destination MAC address is broadcast, as only one board is listening. The \texttt{02} byte of the source MAC indicates that it is chosen locally. Both boards use the same address, as the receiver does not check it. For more boards, the \texttt{01} byte could be the board number, so that a modified receiver could identify the sender. The payload is 59 bytes, to fit the state of the game and the whole map.
 
     \textbf{CRC.} \texttt{crc32\_dibit} computes the standard Ethernet 32-bit cyclic redundancy check (CRC-32) over everything from the destination MAC to the end of the payload, 2 bits per clock, starting at \texttt{FFFFFFFF} and the CRC is sent inverted.
 
-    \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}. It waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 256 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} goes high and the received payload is updated. Otherwise \texttt{bad} goes high and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. 
+    \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}. It waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 308 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} pulses and the received payload is updated. Otherwise \texttt{bad} pulses and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. EtherType is checked to ensure that we are getting game data, and not some other data from another device. CRC only checks for the frame's integrity, not its correctness or origin, requiring to check EtherType as well.
     
+    \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. All of the buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
+
+    \begin{table}[H]
+    \centering
+    \caption{Payload layout in transmission order (59 bytes = 472 bits, bit 0 sent first).}\label{tab:eth-payload}
+    \begin{tabularx}{\textwidth}{@{}l l X l@{}}
+    \toprule
+    \textbf{Field} & \textbf{Size (Bits)} & \textbf{Meaning} & \textbf{Payload bits} \\
+    \midrule
+            Position            & 22  & Marble $y$, then $x$ (11 bits each)              & \texttt{000 - 021} \\
+            Velocity            & 48  & Marble $v_y$, then $v_x$ (signed, 24 bits each)  & \texttt{022 - 069} \\
+            Hit                 & 1   & Marble collision detected                        & \texttt{070}       \\
+            Dash counter        & 8   & Dash and cooldown progress                       & \texttt{071 - 078} \\
+            Lives               & 2   & Lives left                                       & \texttt{079 - 080} \\
+            Pause               & 1   & Toggle bit, BTNU                                 & \texttt{081}       \\
+            New game            & 1   & Toggle bit, BTNC                                 & \texttt{082}       \\
+            Map configuration   & 1   & Toggle bit, BTND                                 & \texttt{083}       \\
+            Flash               & 1   & Marble is flashing                               & \texttt{084}       \\
+            Map reset           & 1   & Toggle bit, BTNR in map configuration            & \texttt{085}       \\
+            Speed               & 2   & 0 slow, 1 normal, 2 fast                         & \texttt{086 - 087} \\
+            Game state$^*$      & 3   & Current state of the game FSM                    & \texttt{088 - 090} \\
+            State countdown$^*$ & 9   & Ticks left in the current state (60 Hz)          & \texttt{091 - 099} \\
+            Scores$^*$          & 6   & Player 0, then player 1 (3 bits each)            & \texttt{100 - 105} \\
+            Match over$^*$      & 1   & A player has reached 5 points                    & \texttt{106}       \\
+            Respawn$^*$         & 1   & Toggle bit, flips on every respawn               & \texttt{107}       \\
+            Speed changed       & 1   & Toggle bit, flips when this board picks speed    & \texttt{108}       \\
+            Map owner           & 1   & This board has the PCB, so its map is used       & \texttt{109}       \\
+            Map data            & 360 & 180 tiles, 2 bits each                           & \texttt{110 - 469} \\
+            Padding             & 2   & Zeros, to reach the whole 59 bytes               & \texttt{470 - 471} \\
+    \bottomrule
+    \end{tabularx}
+
+    \vspace{2pt}
+    {\footnotesize $^*$ Sent by both boards, but only player 0's copy is used.}
+    \end{table}
+
+
     \subsection{Board Synchronisation and Link Faults}
     \label{sec:sync}
     % 0.5 page
@@ -218,10 +261,15 @@
 \clearpage
 \phantomsection
 \addcontentsline{toc}{section}{References}
-\section*{References}
+% Keep the entries in alphabetical order by author. natbib prints the heading.
+\begin{thebibliography}{9}
+    \bibitem[Digilent(n.d.)]{nexysa7} Digilent (n.d.) \textit{Nexys A7 Reference Manual}. Available at: \url{https://digilent.com/reference/programmable-logic/nexys-a7/reference-manual} (Accessed: 26 December 2026).
+    \bibitem[SMSC(2012)]{lan8720a} SMSC (2012) \textit{LAN8720A/LAN8720Ai: Small Footprint RMII 10/100 Ethernet Transceiver with HP Auto-MDIX Support}. Datasheet, Revision 1.4. Available at: \url{https://ww1.microchip.com/downloads/en/DeviceDoc/8720a.pdf} (Accessed: 26 December 2026).
+\end{thebibliography}
 
 \clearpage
 \appendix
+\section{AI Declaration}
 \section{Verilog Source Code}
 
 
