@@ -20,6 +20,8 @@
 \usepackage{caption}
 \captionsetup[table]{skip=6pt}
 \usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
 \definecolor{teamcolor}{HTML}{AA5500}
 \onehalfspacing
 
@@ -63,8 +65,45 @@
     \subsection{Inter-Board Communication}
     \label{sec:comms-background}
     % ~150 words
-    The two boards are communicating via Ethernet. 
+    Four ways of connecting the boards were compared. UART, SPI, parallel GPIO and Ethernet. The game needs the boards to move around independently and first three need to use the connector boards, or require multiple jumper cables, which are normally quite short. UART would need only one wire per direction, but at the common 115,200 baud our 59-byte payload would take about 5 ms. SPI would be faster, but one board must be the master and send its clock to the other. Parallel GPIO would need many wires bundled together. In any way, some sort of framing would be required.
 
+    Ethernet was chosen because Nexys A7 already has a LAN8720A PHY chip and an RJ45 socket \citep{nexysa7}, so one standard cable is enough. The FPGA connects to the chip through Reduced Media-Independent Interface (RMII) which is a small synchronous interface that gives 100 Mb/s in each direction. The Ethernet frame has a defined CRC field, so corrupted data can be detected \citep{ieee8023}. Only OSI layers 1 and 2 are used: the PHY is the physical layer, and Verilog modules handle data link layer frames. Figure~\ref{fig:board-link} shows the connection. For detailed description of the link refer to Section~\ref{sec:ethernet}. 
+
+    \begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[x=1mm, y=1mm, font=\scriptsize, >={Latex[length=1.8mm]},
+        block/.style={draw, thick, fill=white, align=center, inner sep=0pt}]
+        % \s mirrors the board: -1 is the left board, 1 is the right board
+        \foreach \s/\name in {-1/Board 1, 1/Board 2} {
+            \draw[thick, teamcolor, fill=teamcolor!8, rounded corners=1mm] (\s*10,-4) rectangle (\s*79.5,50);
+            \node[font=\small\bfseries, teamcolor] at (\s*44.75,46) {\name\ (Nexys A7)};
+            % FPGA with its two link modules
+            \draw[thick, fill=white] (\s*60,7) rectangle (\s*78,42);
+            \node[font=\scriptsize\bfseries] at (\s*69,39) {FPGA};
+            \node[block, minimum width=14mm, minimum height=7mm] at (\s*69,31.5) {\texttt{rmii\_tx}};
+            \node[block, minimum width=14mm, minimum height=7mm] at (\s*69,12.5) {\texttt{rmii\_rx}};
+            % PHY and socket
+            \draw[thick, fill=white] (\s*22,7) rectangle (\s*38,42);
+            \node[align=center, font=\scriptsize\bfseries] at (\s*30,24.5) {LAN8720A\\PHY};
+            \node[block, minimum width=8mm, minimum height=10mm] at (\s*14,24.5) {RJ45};
+            \draw[thick, <->] (\s*18,24.5) -- (\s*22,24.5);
+            % RMII signals
+            \foreach \y/\sig in {34/ETH\_TXD[1:0], 29/ETH\_TXEN, 24/ETH\_REFCLK, 19/ETH\_RSTN}
+                \draw[->] (\s*60,\y) -- node[above, inner sep=0.6mm] {\texttt{\sig}} (\s*38,\y);
+            \foreach \y/\sig in {14/ETH\_RXD[1:0], 9/ETH\_CRSDV}
+                \draw[->] (\s*38,\y) -- node[above, inner sep=0.6mm] {\texttt{\sig}} (\s*60,\y);
+            \node[font=\scriptsize\bfseries] at (\s*49,40.5) {RMII};
+            % OSI layers
+            \node[align=center] at (\s*69,1.5) {Layer 2\\(data link)};
+            \node[align=center] at (\s*30,1.5) {Layer 1\\(physical)};
+        }
+        \draw[line width=0.5mm, <->, >={Latex[length=3mm]}] (-10,24.5) -- (10,24.5);
+        \node[align=center, above] at (0,26) {Ethernet\\cable};
+        \node[align=center, below] at (0,23) {100 Mb/s\\each way};
+    \end{tikzpicture}
+    \caption{Ethernet connection between the two boards.}
+    \label{fig:board-link}
+    \end{figure}
 
     \subsection{Design Flow Compared with Industry and ASIC Practice}
     \label{sec:design-flow}
@@ -94,13 +133,13 @@
             \toprule
             \textbf{Input} & \textbf{Play} & \textbf{Pause menu} & \textbf{Map editor} \\
             \midrule
-            Tilt       & Accelerate the marble & No effect & No effect \\
-            BTNL       & Dash in the direction of tilt & No effect & No effect \\
-            BTNU       & Pause & Continue & No effect \\
-            BTNC       & No effect & Start a new game & No effect \\
-            BTND       & No effect & Open the map editor & Exit and restart the match \\
-            BTNR       & Calibrate: store current tilt as level & Next speed: slow, normal, fast & Reset to the default map \\
-            Keypad PCB & No effect & No effect & Change the tile: floor, wall, lava, ice \\
+            Tilt       & Accelerate the marble                  & No effect                      & No effect                               \\
+            BTNL       & Dash in the direction of tilt          & No effect                      & No effect                               \\
+            BTNU       & Pause                                  & Continue                       & No effect                               \\
+            BTNC       & No effect                              & Start a new game               & No effect                               \\
+            BTND       & No effect                              & Open the map editor            & Exit and restart the match              \\
+            BTNR       & Calibrate: store current tilt as level & Next speed: slow, normal, fast & Reset to the default map                \\
+            Keypad PCB & No effect                              & No effect                      & Change the tile: floor, wall, lava, ice \\
             \bottomrule
         \end{tabularx}
     \end{table}
@@ -201,8 +240,9 @@
     \toprule
     \textbf{Field} & \textbf{Size (Bits)} & \textbf{Meaning} & \textbf{Payload bits} \\
     \midrule
-            Position            & 22  & Marble $y$, then $x$ (11 bits each)              & \texttt{000 - 021} \\
-            Velocity            & 48  & Marble $v_y$, then $v_x$ (signed, 24 bits each)  & \texttt{022 - 069} \\
+            Position            & 22  & Marble $y$, then $x$ (11 bits each), in pixels   & \texttt{000 - 021} \\
+            Velocity            & 48  & Marble $v_y$, then $v_x$ (signed, 24 bits each), & \texttt{022 - 069} \\
+                                &     & in 1/256 px per game tick (60 Hz)                &                    \\
             Hit                 & 1   & Marble collision detected                        & \texttt{070}       \\
             Dash counter        & 8   & Dash and cooldown progress                       & \texttt{071 - 078} \\
             Lives               & 2   & Lives left                                       & \texttt{079 - 080} \\
