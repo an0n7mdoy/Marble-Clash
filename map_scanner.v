@@ -64,13 +64,13 @@ module map_scan #(
     parameter integer TICK_DIV = 50   // clocks per step: 50 = 1 us at 50 MHz
 )(
     input  wire         clk,
-    output reg          sck  = 1'b0,  // JA1: 595 SRCLK + 165 CP (shared)
-    output reg          ser  = 1'b1,  // JA2: U1 SER
-    output reg          rclk = 1'b0,  // JA3: 595 RCLK (output latch)
-    output reg          load = 1'b1,  // JA4: 165 /PL (low = snapshot rows)
-    input  wire         miso,         // JA7: U4 Q7
+    output reg          sck  = 1'b0,  // JD1: 595 SRCLK + 165 CP (shared)
+    output reg          ser  = 1'b1,  // JD2: U1 SER
+    output reg          rclk = 1'b0,  // JD3: 595 RCLK (output latch)
+    output reg          load = 1'b1,  // JD4: 165 /PL (low = snapshot rows)
+    input  wire         miso,         // JD7: U4 Q7
     output reg  [179:0] keys = 180'd0, // keys[row*18 + col] = 1 while held
-    output reg         present = 1'b0   // 1 = keypad answered on the last scan
+    output reg          present = 1'b0   // 1 = keypad answered on the last scan
 );
     // one step per microsecond
     reg  [6:0] div = 7'd0;
@@ -104,26 +104,26 @@ module map_scan #(
     always @(posedge clk) if (tick) begin
         n <= n + 6'd1;
         case (state)
-        S_SHIFT: begin                               // 24 bits, slot 23 first
+        S_SHIFT: begin  // 24 bits, slot 23 first
             if (!n[0]) begin sck <= 1'b0; ser <= pattern[23 - n[5:1]]; end
             else       sck <= 1'b1;
             if (n == 6'd47) begin state <= S_LATCH; n <= 6'd0; end
         end
         S_LATCH:
-            if (n == 6'd0) begin sck <= 1'b0; rclk <= 1'b1; end      // 595 outputs change
+            if (n == 6'd0) begin sck <= 1'b0; rclk <= 1'b1; end // 595 outputs change
             else begin rclk <= 1'b0; state <= S_SETTLE; n <= 6'd0; end
         S_SETTLE:
             if (n == 6'd8) begin state <= S_SNAPSHOT; n <= 6'd0; end
         S_SNAPSHOT:
-            if (n == 6'd0) load <= 1'b0;                              // snapshot the rows
+            if (n == 6'd0) load <= 1'b0; // snapshot the rows
             else begin load <= 1'b1; state <= S_READ; n <= 6'd0; end
-        S_READ: begin                                // 16 bits: sample on SCK low, shift on SCK high
+        S_READ: begin  // 16 bits: sample on SCK low, shift on SCK high
             if (!n[0]) begin sck <= 1'b0; rows <= {rows[14:0], miso}; end
             else       sck <= 1'b1;
             if (n == 6'd30) begin state <= S_STORE; n <= 6'd0; end
         end
         S_STORE: begin
-             if (rows[5:0] == 6'h3F) begin             // U5 D5..D0 are high on the PCB: only a real board returns them
+             if (rows[5:0] == 6'h3F) begin // U5 D5..D0 are high on the PCB: only a real board returns them
                 keys[col]       <= ~rows[12];         // ROW0 = U4 D4
                 keys[col + 18]  <= ~rows[13];         // ROW1 = U4 D5
                 keys[col + 36]  <= ~rows[14];         // ROW2 = U4 D6
