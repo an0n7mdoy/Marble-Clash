@@ -20,6 +20,7 @@
 \usepackage{caption}
 \captionsetup[table]{skip=6pt}
 \usepackage{float}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta}
 \definecolor{teamcolor}{HTML}{AA5500}
@@ -195,7 +196,35 @@
     \subsection{Keypad PCB}
     \label{sec:keypad}
     % 0.5 page
-    
+    The map is edited with an external 180-key PCB, where each key cycles the corresponding tile's type. Appendix~\ref{app:keypad-pcb} gives its schematic (Figures~\ref{fig:sch-matrix}--\ref{fig:sch-rows}) and components (Table~\ref{tab:pcb-components}).
+
+    \textbf{Hardware.} An $18 \times 10$ key matrix would normally need 28 pins, but a Pmod port has only 8 signal pins, so five shift registers were used to reduce pins needed to five, plus power and ground, on JD port of the FPGA. The matrix is active low. Three 74HC595 chips \citep{sn74hc595} activate one column at a time. Pull-up resistors hold the rows high and a key press pulls a row low. Rows are read by two 74HC165 chips \citep{sn74hc165}. Each column has a diode to prevent two column outputs shorting when two keys are pressed on one row. With one diode per column and not per key, three simultaneously pressed keys show a false fourth one, which is acceptable as tiles are changed one at a time.
+
+    \textbf{Protocol.} The link is similar to SPI, being synchronous and serial, with the FPGA as the master. \texttt{JD\_SCK} (500 kHz) clocks all five shift registers, \texttt{JD\_SER} sends the column pattern, \texttt{JD\_RCLK} updates the column outputs, \texttt{JD\_LOAD} loads all rows into two 74HC165 chips in parallel, and \texttt{JD\_MISO} returns them to the FPGA. The FSM in \texttt{map\_scan} (Figure~\ref{fig:keypad-fsm}) scans all 18 columns in about 1.7 ms.
+
+    \begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[x=1mm, y=1mm, font=\scriptsize, >={Latex[length=1.8mm]},
+        state/.style={draw, thick, teamcolor, fill=teamcolor!8, text=black, rounded corners=1mm,
+                      align=center, inner sep=0pt, minimum width=23mm, minimum height=16mm}]
+        \foreach \i/\name/\us/\action in {
+            0/SHIFT/48/{send 24-bit\\column pattern},
+            1/LATCH/2/{column\\outputs change},
+            2/SETTLE/9/{row levels\\stabilise},
+            3/SNAPSHOT/2/{74HC165 chips\\load the rows},
+            4/READ/31/{shift 16 bits\\into the FPGA},
+            5/STORE/1/{check for PCB,\\save the keys}}
+            \node[state] (s\i) at (\i*27,0) {\texttt{\name}\\\us~\textmu s\\\action};
+        \foreach \i/\j in {0/1, 1/2, 2/3, 3/4, 4/5} \draw[thick, ->] (s\i) -- (s\j);
+        \draw[thick, ->] (s5.south) -- ++(0,-4) -| node[pos=0.25, below] {next column (0 to 17, then 0 again)} (s0.south);
+    \end{tikzpicture}
+    \caption{Keypad scan FSM. Scanning of one column takes 93 \textmu s.}\label{fig:keypad-fsm}
+    \end{figure}
+
+    \textbf{PCB detection.} Six of the 74HC165 inputs are unused and tied to the 3.3 V, so they are always high when the PCB is connected. Without the PCB, a pull-down makes \texttt{JD\_MISO} return zeros there, so the inputs get rejected and an alert is shown on the map editor screen. A key press is rejected if it is shorter than 15 ms, preventing false presses when unplugging. \texttt{game\_top} changes the tile once per press, on the rising edge. The board with the PCB owns the map and sends it to the other board (Table~\ref{tab:eth-payload}).
+
+    \textbf{Comparison with the inter-board link.} The Ethernet modules use the same approach: \texttt{rmii\_tx} loads a frame in parallel and shifts it out, like the 74HC165, and \texttt{rmii\_rx} shifts it in and then updates its output, like the 74HC595.
+
     \subsection{Ethernet Link: Framing and Timing}
     \label{sec:ethernet}
     % 1 page
@@ -231,7 +260,7 @@
 
     \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}'s falling edge, and a second set of registers moves them to the rising edge. \citet{lan8720a} outlines PHY's maximum output delay of 14 ns. Added to 7.5 ns clock delay makes the delay 21.5 ns, so capturing at rising edge (20 ns) may introduce unstable data, and capturing on falling edge (30 ns) makes it safe. \texttt{rmii\_rx} waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 308 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} pulses and the received payload is updated. Otherwise \texttt{bad} pulses and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. EtherType is checked to ensure that we are getting game data, and not some other data from another device. CRC only checks for the frame's integrity, not its correctness or origin, requiring to check EtherType as well.
     
-    \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. All of the buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
+    \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. All buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
 
     \begin{table}[H]
     \centering
@@ -308,6 +337,8 @@
     \bibitem[Digilent(n.d.)]{nexysa7} Digilent (n.d.) \textit{Nexys A7 Reference Manual}. Available at: \url{https://digilent.com/reference/programmable-logic/nexys-a7/reference-manual} (Accessed: 26 December 2026).
     \bibitem[IEEE(2022)]{ieee8023} IEEE (2022) \textit{IEEE Std 802.3-2022: IEEE Standard for Ethernet}. Available at: \url{https://standards.ieee.org/ieee/802.3/10422/} (Accessed: 26 December 2026).
     \bibitem[SMSC(2012)]{lan8720a} SMSC (2012) \textit{LAN8720A/LAN8720Ai: Small Footprint RMII 10/100 Ethernet Transceiver with HP Auto-MDIX Support}. Datasheet, Revision 1.4. Available at: \url{https://ww1.microchip.com/downloads/en/DeviceDoc/8720a.pdf} (Accessed: 26 December 2026).
+    \bibitem[Texas Instruments(2015)]{sn74hc165} Texas Instruments (2015) \textit{SNx4HC165 8-Bit Parallel-Load Shift Registers}. Datasheet SCLS116H. Available at: \url{https://www.ti.com/lit/ds/symlink/sn74hc165.pdf} (Accessed: 29 December 2026).
+    \bibitem[Texas Instruments(2021)]{sn74hc595} Texas Instruments (2021) \textit{SNx4HC595 8-Bit Shift Registers With 3-State Output Registers}. Datasheet SCLS041J. Available at: \url{https://www.ti.com/lit/ds/symlink/sn74hc595.pdf} (Accessed: 29 December 2026).
 \end{thebibliography}
 
 \clearpage
@@ -583,6 +614,55 @@ Slack (MET) :             1.505ns  (arrival time - required time)
 \end{verbatim}
 }
 
+\clearpage
+\section{Keypad PCB Schematic and Layout}
+\label{app:keypad-pcb}
+The PCB was designed in KiCad 9 and has two copper layers. It was produced by JLCPCB. Figures~\ref{fig:pcb-front} and~\ref{fig:pcb-back} show the layout, and Figures~\ref{fig:sch-matrix} to~\ref{fig:sch-rows} show the schematic. Wires with the same net label are connected. Table~\ref{tab:pcb-components} lists the components.
 
+% trim cuts the empty A3 sheet around the board
+\begin{figure}[H]
+    \centering
+    \includegraphics[trim=147bp 209bp 240bp 130bp, clip, width=0.94\linewidth]{tile_keypad_pcb_front.pdf}
+    \caption{Front of the keypad PCB: copper, silkscreen and board outline.}\label{fig:pcb-front}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \includegraphics[trim=147bp 209bp 240bp 130bp, clip, width=0.94\linewidth]{tile_keypad_pcb_back.pdf}
+    \caption{Back copper of the keypad PCB, seen through the board from the front.}\label{fig:pcb-back}
+\end{figure}
+% One A2 schematic sheet, cropped into three parts so that the text is larger
+\begin{figure}[H]
+    \centering
+    \includegraphics[trim=130bp 722bp 481bp 86bp, clip, width=\linewidth]{tile_keypad_schematic.pdf}
+    \caption{Keypad schematic, part 1: button matrix. A pressed button connects its column to its row.}\label{fig:sch-matrix}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \includegraphics[trim=58bp 206bp 1004bp 648bp, clip, width=\linewidth]{tile_keypad_schematic.pdf}
+    \caption{Keypad schematic, part 2: Pmod connector, column shift registers and decoupling capacitors.}\label{fig:sch-columns}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \includegraphics[trim=728bp 354bp 102bp 626bp, clip, width=\linewidth]{tile_keypad_schematic.pdf}
+    \caption{Keypad schematic, part 3: column diodes, row shift registers and pull-up resistors.}\label{fig:sch-rows}
+\end{figure}
+\begin{table}[H]
+    \centering
+    \caption{Components of the keypad PCB. All parts are through-hole.}\label{tab:pcb-components}
+    \small
+    \begin{tabularx}{\linewidth}{@{}l r l l X@{}}
+        \toprule
+        \textbf{Reference} & \textbf{Qty} & \textbf{Component} & \textbf{Package} & \textbf{Function} \\
+        \midrule
+        SW1--SW180 & 180 & Push button       & 6 mm tactile       & One button for each map tile \\
+        U1--U3     & 3   & 74HC595           & DIP-16             & Shift registers that drive the columns \\
+        U4, U5     & 2   & 74HC165           & DIP-16             & Shift registers that read the rows \\
+        D1--D18    & 18  & 1N4148 diode      & DO-35              & Column isolation \\
+        R1--R10    & 10  & 10 k$\Omega$ resistor & Axial, 6.3 mm  & Row pull-ups \\
+        C1--C5     & 5   & 100 nF capacitor  & Disc, 2.5 mm pitch & Supply decoupling, one for each chip \\
+        J1         & 1   & 2$\times$6 pin header & 2.54 mm, straight & Pmod connection to the Nexys A7 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
 
 \end{document}
