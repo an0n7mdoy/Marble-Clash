@@ -260,7 +260,11 @@
 
     \textbf{Receiver.} \texttt{rmii\_rx} first registers the PHY outputs on \texttt{clk}'s falling edge, and a second set of registers moves them to the rising edge. \citet{lan8720a} outlines PHY's maximum output delay of 14 ns. Added to 7.5 ns clock delay makes the delay 21.5 ns, so capturing at rising edge (20 ns) may introduce unstable data, and capturing on falling edge (30 ns) makes it safe. \texttt{rmii\_rx} waits for an idle line, then for the first \texttt{11} after the preamble, and shifts in the next 308 dibits from the top of its register, so the first byte received is lowest. The received CRC is also fed into the CRC register, which always results in \texttt{DEBB20E3} if the frame is not corrupted. If this and the EtherType match, \texttt{ok} pulses and the received payload is updated. Otherwise \texttt{bad} pulses and the last good payload is kept. Lost frames are not resent, as the next frame will come just 1 ms later, unnoticeable to the players. EtherType is checked to ensure that we are getting game data, and not some other data from another device. CRC only checks for the frame's integrity, not its correctness or origin, requiring to check EtherType as well.
     
-    \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. All buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
+
+    \subsection{Board Synchronisation and Link Faults}
+    \label{sec:sync}
+    % 0.5 page
+    \textbf{Payload.} Payload structure is outlined in Table~\ref{tab:eth-payload}. Buttons are stored and sent as toggle bits and not live button position to mitigate damage from lost frames. If a button press matches with a series of lost frames, it would be completely unknown to the other board. Toggle ensures that a change reaches the other board on first good frame.
 
     \begin{table}[H]
     \centering
@@ -298,9 +302,28 @@
     \end{table}
 
 
-    \subsection{Board Synchronisation and Link Faults}
-    \label{sec:sync}
-    % 0.5 page
+    As noted in Table~\ref{tab:eth-payload}, only player 0 (the board with its SW0 in down position) calculates the game's current state and scores of players. Player 1 copies the state from player 0. Each board is responsible for its own marble's physics and movement. Game speed can be controlled from both boards in the pause menu, and the last board to change it sets it for the other one. 
+
+    If no good frames are received for more than 50 ms, a connection is considered to be lost, the game's FSM goes into \texttt{LOST} state and an alert is shown. This can be caused not only by an unplugged cable or a powered-off board, but also by the frames being constantly corrupted, or by receiving the frames from a wrong device. When the link is re-established, pause menu opens for both players. Table~\ref{tab:link-faults} lists the behaviour for each fault. 
+
+    \begin{table}[H]
+    \centering
+    \caption{Behaviour of the two boards for each link fault.}\label{tab:link-faults}
+    \begin{tabularx}{\textwidth}{@{}l X X@{}}
+    \toprule
+    \textbf{Fault} & \textbf{While it lasts} & \textbf{When it ends} \\
+    \midrule
+            Cable pulled              & Both show \texttt{LOST}                                    & Both go to the pause menu, scores kept \\
+            Player 0 receives nothing & Both show \texttt{LOST}, because player 1 copies player 0  & Both go to the pause menu, scores kept \\
+            Player 1 receives nothing & Only player 1 shows \texttt{LOST}, and player 0 plays on   & Player 1 rejoins the current game with \textbf{no pause} \\
+            Player 0 reset$^*$            & Both show \texttt{LOST}                                    & Both go to the pause menu, scores 0:0 \\
+            Player 1 reset$^*$            & Only player 1 shows \texttt{LOST}                          & Player 1 rejoins, scores kept \\
+    \bottomrule
+    \end{tabularx}
+    
+    \vspace{2pt}
+    {\footnotesize $^*$ The CPU reset button does not stop Ethernet frames.}
+    \end{table}
 
 \section{Extra Features}
 
