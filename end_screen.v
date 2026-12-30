@@ -1,8 +1,15 @@
 `timescale 1ns / 1ps
 
-// Game end: VICTORY (blue rays, gold trophy) on the winning board,
-// DEFEAT (red rays, the trophy cracks and shatters) on the losing one.
-// on = the end screen covers the arena; rgb is lined up with curr_x.
+//////////////////////////////////////////////////////////////////////////////////
+// Module Name: end_screen
+// Description: Game end screen, 5 s long, then it stays behind the pause menu.
+//   The winning board shows VICTORY (blue rays, gold trophy grows in).
+//   The losing board shows DEFEAT (red rays, the trophy cracks and shatters).
+//   Both words sit above the pause menu panel (y 250 - 679) and the score line
+//   below it, so they stay visible when the menu opens after the 5 s.
+//
+//   on = the end screen covers the arena; rgb is lined up with curr_x.
+//////////////////////////////////////////////////////////////////////////////////
 module end_screen (
     input         pixclk,
     input  [10:0] curr_x,
@@ -12,7 +19,7 @@ module end_screen (
     input  [8:0]  vic_cd,                   // game_top clock domain, synced here
     input         map_edit,
     input  [2:0]  my_score_p,               // already synced to pixclk
-    input  [2:0]  two_score_p,
+    input  [2:0]  opp_score_p,
     input  [11:0] scene_rgb,                // the game picture, faded out at the start
     output        on,
     output [11:0] rgb
@@ -20,48 +27,44 @@ module end_screen (
 
 wire [10:0] nx = curr_x + 11'd1;            // next pixel, like in drawcon
 
-// ================= Game end: VICTORY / DEFEAT screen (5 s) =================
-// The winning board shows VICTORY (blue rays, gold trophy grows in).
-// The losing board shows DEFEAT (red rays, the trophy cracks and shatters).
-// Both words sit above the pause menu panel (y 250 - 679) and the score line
-// below it, so they stay visible when the menu opens after the 5 s.
-//
+// ================= Timing and result =================
 // game_over / vic_cd come from game_top's clock: sync them like the scores.
-reg       go_s1 = 1'b0, go_s2 = 1'b0;
-reg [8:0] vcd_s1 = 9'd0, vcd_s2 = 9'd0;
+reg       game_over_s1 = 1'b0, game_over_s2 = 1'b0;
+reg [8:0] vic_cd_s1 = 9'd0, vic_cd_s2 = 9'd0;
 always @(posedge pixclk) begin
-    go_s1  <= game_over;  go_s2  <= go_s1;
-    vcd_s1 <= vic_cd;     vcd_s2 <= vcd_s1;
+    game_over_s1 <= game_over;  game_over_s2 <= game_over_s1;
+    vic_cd_s1    <= vic_cd;     vic_cd_s2    <= vic_cd_s1;
 end
-wire       vic_on = go_s2 && !map_edit;
-wire [8:0] vt     = 9'd300 - vcd_s2;                 // frames since it started: 0 .. 300 (stays at 300)
+wire       vic_on    = game_over_s2 && !map_edit;
+wire [8:0] vic_frame = 9'd300 - vic_cd_s2;           // frames since it started: 0 .. 300 (stays at 300)
 
 // ---- the result, frozen the moment the screen starts ----
-// Scores keep updating while the match is on; once go_s2 is high they stop,
+// Scores keep updating while the match is on; once game_over_s2 is high they stop,
 // so a score that changes (or is cleared) afterwards can't reach the screen.
-reg       lost    = 1'b0;                            // 1 = this board's player lost the match
-reg [2:0] fin_me  = 3'd0, fin_two = 3'd0;
+reg       lost         = 1'b0;                       // 1 = this board's player lost the match
+reg [2:0] my_score_fin = 3'd0, opp_score_fin = 3'd0;
 always @(posedge pixclk)
-    if (!go_s2) begin
-        lost    <= (my_score_p != 3'd5);
-        fin_me  <= my_score_p;
-        fin_two <= two_score_p;
+    if (!game_over_s2) begin
+        lost          <= (my_score_p != 3'd5);
+        my_score_fin  <= my_score_p;
+        opp_score_fin <= opp_score_p;
     end
-wire [2:0] me_final  = lost ? fin_me : 3'd5;         // the winner always has 5
-wire [2:0] two_final = lost ? 3'd5   : fin_two;
-wire [2:0] p1_final  = player ? two_final : me_final;
-wire [2:0] p2_final  = player ? me_final  : two_final;
-wire       p2_won    = lost ^ player;                // P1 board lost, or P2 board won
+wire [2:0] my_final  = lost ? my_score_fin : 3'd5;   // the winner always has 5
+wire [2:0] opp_final = lost ? 3'd5 : opp_score_fin;
+wire [2:0] p0_final  = player ? opp_final : my_final;
+wire [2:0] p1_final  = player ? my_final  : opp_final;
+wire       p1_won    = lost ^ player;                // player 0's board lost, or player 1's board won
 
+// ================= Background and text =================
 // ---- light rays: 16 sectors of 22.5 deg round (720, 480), alternating light / dark ----
-wire signed [11:0] rdx = $signed({1'b0, nx})     - 12'sd720;
-wire signed [11:0] rdy = $signed({1'b0, curr_y}) - 12'sd480;
-wire [11:0] ra = rdx[11] ? -rdx : rdx;               // |dx|
-wire [11:0] rb = rdy[11] ? -rdy : rdy;               // |dy|
-wire r1 = ((rb << 2) + rb) > (ra << 1);              // steeper than ~22.5 deg (tan = 0.4)
-wire r2 = rb > ra;                                   // steeper than 45 deg
-wire r3 = (rb << 1) > ((ra << 2) + ra);              // steeper than ~67.5 deg (tan = 2.5)
-wire ray = r1 ^ r2 ^ r3 ^ rdx[11] ^ rdy[11];         // flips at every sector edge
+wire signed [11:0] ray_dx = $signed({1'b0, nx})     - 12'sd720;
+wire signed [11:0] ray_dy = $signed({1'b0, curr_y}) - 12'sd480;
+wire [11:0] ray_abs_x = ray_dx[11] ? -ray_dx : ray_dx;                      // |dx|
+wire [11:0] ray_abs_y = ray_dy[11] ? -ray_dy : ray_dy;                      // |dy|
+wire steep_22 = ((ray_abs_y << 2) + ray_abs_y) > (ray_abs_x << 1);          // steeper than ~22.5 deg (tan = 0.4)
+wire steep_45 = ray_abs_y > ray_abs_x;                                      // steeper than 45 deg
+wire steep_67 = (ray_abs_y << 1) > ((ray_abs_x << 2) + ray_abs_x);          // steeper than ~67.5 deg (tan = 2.5)
+wire ray      = steep_22 ^ steep_45 ^ steep_67 ^ ray_dx[11] ^ ray_dy[11];   // flips at every sector edge
 
 // ---- "VICTORY" zoom: 4 sizes centred on (720, 176), one shown at a time ----
 wire v1, v2, v3, v4, v4s;
@@ -77,13 +80,14 @@ bar_text #(.X0(336), .Y0(112), .SH(4), .LEN(6)) t_d   (.str("DEFEAT"), .x(nx), .
 bar_text #(.X0(352), .Y0(128), .SH(4), .LEN(6)) t_ds  (.str("DEFEAT"), .x(nx), .y(curr_y), .on(d1s));
 
 // ---- "P1 WINS 5:3" (score shown P1:P2, like the info bar), below the menu panel ----
-wire [7:0]  fin_d1  = 8'h30 + {5'd0, p1_final};      // ASCII digits
-wire [7:0]  fin_d2  = 8'h30 + {5'd0, p2_final};
-wire [87:0] win_str = {"P", (p2_won ? "2" : "1"), " WINS ", fin_d1, ":", fin_d2};
+wire [7:0]  p0_digit  = 8'h30 + {5'd0, p0_final};      // ASCII digits
+wire [7:0]  p1_digit  = 8'h30 + {5'd0, p1_final};
+wire [87:0] win_str = {"P", (p1_won ? "2" : "1"), " WINS ", p0_digit, ":", p1_digit};
 wire w1, w1s;
 bar_text #(.X0(368), .Y0(760), .SH(3), .LEN(11)) t_win  (.str(win_str), .x(nx), .y(curr_y), .on(w1));
 bar_text #(.X0(376), .Y0(768), .SH(3), .LEN(11)) t_wins (.str(win_str), .x(nx), .y(curr_y), .on(w1s));
 
+// ================= Trophy =================
 // ---- trophy: 16 x 16 cells, 0 = none, 1 = gold, 2 = highlight, 3 = dark gold ----
 function [31:0] trophy_row;
     input [3:0] r;
@@ -132,141 +136,144 @@ function [47:0] trophy_crack;
 endfunction
 
 // ---- whole trophy: grows 4 px cells (64 px), then 8 (128 px), then 16 (256 px), centred on (720, 480)
-//      VICTORY: appears at vt 45 and stays.  DEFEAT: appears at vt 20, cracks from vt 60,
-//      shakes from vt 100 and bursts at vt 120.
-wire [8:0]  tg       = lost ? (vt - 9'd20) : (vt - 9'd45);    // frames since it appeared
-wire        tro_show = lost ? (vt >= 9'd20 && vt < 9'd120) : (vt >= 9'd45);
-wire [2:0]  tsh      = (tg < 9'd6) ? 3'd2 : (tg < 9'd12) ? 3'd3 : 3'd4;
-wire [2:0]  dstage   = (vt >= 9'd108) ? 3'd5 : (vt >= 9'd96) ? 3'd4 : (vt >= 9'd84) ? 3'd3 :
-                       (vt >= 9'd72)  ? 3'd2 : (vt >= 9'd60) ? 3'd1 : 3'd0;
-wire [11:0] shake    = (lost && vt >= 9'd100) ? (vt[1] ? 12'd4 : 12'hFFC) : 12'd0;   // +4 / -4 px
-wire [11:0] tx   = {1'b0, nx}     - (12'd720 - (12'd8 << tsh)) - shake;   // left of the box = 0, negative wraps
-wire [11:0] ty   = {1'b0, curr_y} - (12'd480 - (12'd8 << tsh));
-wire [11:0] tcol = tx >> tsh;
-wire [11:0] trow = ty >> tsh;
-wire [31:0] trw  = trophy_row(trow[3:0]);
-wire [47:0] tcw  = trophy_crack(trow[3:0]);
-wire        tin  = (tcol < 12'd16) && (trow < 12'd16);
-wire [1:0]  tpx  = tin ? trw[(5'd15 - tcol[3:0]) * 2 +: 2] : 2'd0;
-wire [2:0]  tck  = tcw[(5'd15 - tcol[3:0]) * 3 +: 3];
-wire        tcr  = lost && (tck != 3'd0) && (tck <= dstage);
+//      VICTORY: appears at vic_frame 45 and stays.  DEFEAT: appears at 20, cracks from 60,
+//      shakes from 100 and bursts at 120.
+wire [8:0]  trophy_age   = lost ? (vic_frame - 9'd20) : (vic_frame - 9'd45);   // frames since it appeared
+wire        trophy_show  = lost ? (vic_frame >= 9'd20 && vic_frame < 9'd120) : (vic_frame >= 9'd45);
+wire [2:0]  trophy_shift = (trophy_age < 9'd6) ? 3'd2 : (trophy_age < 9'd12) ? 3'd3 : 3'd4;   // cell size = 2^shift px
+wire [2:0]  crack_stage  = (vic_frame >= 9'd108) ? 3'd5 : (vic_frame >= 9'd96) ? 3'd4 : (vic_frame >= 9'd84) ? 3'd3 :
+                           (vic_frame >= 9'd72)  ? 3'd2 : (vic_frame >= 9'd60) ? 3'd1 : 3'd0;
+wire [11:0] shake        = (lost && vic_frame >= 9'd100) ? (vic_frame[1] ? 12'd4 : 12'hFFC) : 12'd0;   // +4 / -4 px
+
+// pixel -> position in the trophy -> cell (left / top of the box = 0, negative wraps)
+wire [11:0] trophy_x     = {1'b0, nx}     - (12'd720 - (12'd8 << trophy_shift)) - shake;
+wire [11:0] trophy_y     = {1'b0, curr_y} - (12'd480 - (12'd8 << trophy_shift));
+wire [11:0] cell_col     = trophy_x >> trophy_shift;
+wire [11:0] cell_row     = trophy_y >> trophy_shift;
+wire        in_trophy    = (cell_col < 12'd16) && (cell_row < 12'd16);
+wire [31:0] row_pix      = trophy_row(cell_row[3:0]);
+wire [47:0] row_crack    = trophy_crack(cell_row[3:0]);
+wire [1:0]  cell_pix     = in_trophy ? row_pix[(5'd15 - cell_col[3:0]) * 2 +: 2] : 2'd0;
+wire [2:0]  cell_crack   = row_crack[(5'd15 - cell_col[3:0]) * 3 +: 3];
+wire        cell_cracked = lost && (cell_crack != 3'd0) && (cell_crack <= crack_stage);
 
 // ---- DEFEAT burst: the trophy breaks into 16 pieces of 4 x 4 cells (64 x 64 px).
 //      Piece k = row k[3:2], column k[1:0] of the trophy. Each flies at its own speed
 //      (in 1/4 px per frame) and falls: x = x0 + vx t / 4,  y = y0 + vy t / 4 + t^2 / 8.
 //      Runs 2 pixels ahead (nx2) through 2 registers so the lookup has a clock to itself.
-function signed [7:0] dvx;                           // 1/4 px per frame
+function signed [7:0] piece_vx;                      // 1/4 px per frame
     input [3:0] k;
     case (k)
-        4'd0 : dvx = -23;  4'd1 : dvx =  -4;  4'd2 : dvx =   4;  4'd3 : dvx =  23;
-        4'd4 : dvx = -18;  4'd5 : dvx = -11;  4'd6 : dvx =   8;  4'd7 : dvx =  16;
-        4'd8 : dvx = -13;  4'd9 : dvx =  -6;  4'd10: dvx =   1;  4'd11: dvx =  20;
-        4'd12: dvx = -20;  4'd13: dvx =  -1;  4'd14: dvx =   6;  default: dvx = 13;
+        4'd0 : piece_vx = -23;  4'd1 : piece_vx =  -4;  4'd2 : piece_vx =   4;  4'd3 : piece_vx =  23;
+        4'd4 : piece_vx = -18;  4'd5 : piece_vx = -11;  4'd6 : piece_vx =   8;  4'd7 : piece_vx =  16;
+        4'd8 : piece_vx = -13;  4'd9 : piece_vx =  -6;  4'd10: piece_vx =   1;  4'd11: piece_vx =  20;
+        4'd12: piece_vx = -20;  4'd13: piece_vx =  -1;  4'd14: piece_vx =   6;  default: piece_vx = 13;
     endcase
 endfunction
-function signed [7:0] dvy;                           // 1/4 px per frame, negative = up
+function signed [7:0] piece_vy;                      // 1/4 px per frame, negative = up
     input [3:0] k;
     case (k)
-        4'd0 : dvy = -24;  4'd1 : dvy = -21;  4'd2 : dvy = -18;  4'd3 : dvy = -24;
-        4'd4 : dvy = -14;  4'd5 : dvy = -11;  4'd6 : dvy = -18;  4'd7 : dvy = -14;
-        4'd8 : dvy =  -5;  4'd9 : dvy = -11;  4'd10: dvy =  -8;  4'd11: dvy =  -5;
-        4'd12: dvy =  -5;  4'd13: dvy =  -2;  4'd14: dvy =   2;  default: dvy = -5;
+        4'd0 : piece_vy = -24;  4'd1 : piece_vy = -21;  4'd2 : piece_vy = -18;  4'd3 : piece_vy = -24;
+        4'd4 : piece_vy = -14;  4'd5 : piece_vy = -11;  4'd6 : piece_vy = -18;  4'd7 : piece_vy = -14;
+        4'd8 : piece_vy =  -5;  4'd9 : piece_vy = -11;  4'd10: piece_vy =  -8;  4'd11: piece_vy =  -5;
+        4'd12: piece_vy =  -5;  4'd13: piece_vy =  -2;  4'd14: piece_vy =   2;  default: piece_vy = -5;
     endcase
 endfunction
 
-wire        bursting = vic_on && lost && (vt >= 9'd120);
-wire [8:0]  pt9      = vt - 9'd120;                  // frames since the burst: 0 .. 180
-reg  [7:0]  bt_t     = 8'd0;                         // t, and t^2 / 8 (gravity), shared by all pieces
-reg  [12:0] bt_t2    = 13'd0;
-wire [15:0] bt_sq    = pt9[7:0] * pt9[7:0];
+wire        bursting    = vic_on && lost && (vic_frame >= 9'd120);
+wire [8:0]  since_burst = vic_frame - 9'd120;        // frames since the burst: 0 .. 180
+reg  [7:0]  burst_frame = 8'd0;                      // t, and t^2 / 8 (gravity), shared by all pieces
+reg  [12:0] burst_fall  = 13'd0;
+wire [15:0] burst_sq    = since_burst[7:0] * since_burst[7:0];
 always @(posedge pixclk) begin
-    bt_t  <= pt9[7:0];
-    bt_t2 <= bt_sq[15:3];
+    burst_frame <= since_burst[7:0];
+    burst_fall  <= burst_sq[15:3];
 end
 
 wire [10:0] nx2 = curr_x + 11'd2;                    // 2 pixels ahead: 2 register stages below
-wire [15:0] dp_on;
-wire [95:0] dp_lx, dp_ly;                            // position inside each piece, 6 bits each
+wire [15:0] piece_on;
+wire [95:0] piece_lx, piece_ly;                      // position inside each piece, 6 bits each
 genvar q;
 generate
     for (q = 0; q < 16; q = q + 1) begin : g_dpiece
-        reg signed [13:0] qx = 14'sd0, qy = 14'sd0;  // top-left of piece q (changes once a frame)
+        reg signed [13:0] piece_x = 14'sd0, piece_y = 14'sd0;  // top-left of piece q (changes once a frame)
         always @(posedge pixclk) begin
-            qx <= 14'sd592 + (q % 4) * 64 + ((dvx(q) * $signed({1'b0, bt_t})) >>> 2);
-            qy <= 14'sd352 + (q / 4) * 64 + ((dvy(q) * $signed({1'b0, bt_t})) >>> 2) + $signed({1'b0, bt_t2});
+            piece_x <= 14'sd592 + (q % 4) * 64 + ((piece_vx(q) * $signed({1'b0, burst_frame})) >>> 2);
+            piece_y <= 14'sd352 + (q / 4) * 64 + ((piece_vy(q) * $signed({1'b0, burst_frame})) >>> 2) + $signed({1'b0, burst_fall});
         end
-        wire [13:0] ddx = {3'd0, nx2}    - qx;        // negative wraps to a big number,
-        wire [13:0] ddy = {3'd0, curr_y} - qy;        // so one "< 64" test covers both sides
-        assign dp_on[q] = (ddx < 14'd64) && (ddy < 14'd64);
-        assign dp_lx[q*6 +: 6] = ddx[5:0];
-        assign dp_ly[q*6 +: 6] = ddy[5:0];
+        wire [13:0] off_x = {3'd0, nx2}    - piece_x;    // negative wraps to a big number,
+        wire [13:0] off_y = {3'd0, curr_y} - piece_y;    // so one "< 64" test covers both sides
+        assign piece_on[q] = (off_x < 14'd64) && (off_y < 14'd64);
+        assign piece_lx[q*6 +: 6] = off_x[5:0];
+        assign piece_ly[q*6 +: 6] = off_y[5:0];
     end
 endgenerate
 
 // first piece under this pixel (lowest number wins), then its trophy cell
-reg       dp_hit;
-reg [3:0] dp_k;
-reg [5:0] dp_x, dp_y;
+reg       any_piece;
+reg [3:0] hit_k;
+reg [5:0] hit_x, hit_y;
 integer   j;
 always @* begin
-    dp_hit = 1'b0; dp_k = 4'd0; dp_x = 6'd0; dp_y = 6'd0;
+    any_piece = 1'b0; hit_k = 4'd0; hit_x = 6'd0; hit_y = 6'd0;
     for (j = 15; j >= 0; j = j - 1)
-        if (dp_on[j]) begin
-            dp_hit = 1'b1; dp_k = j[3:0]; dp_x = dp_lx[j*6 +: 6]; dp_y = dp_ly[j*6 +: 6];
+        if (piece_on[j]) begin
+            any_piece = 1'b1; hit_k = j[3:0]; hit_x = piece_lx[j*6 +: 6]; hit_y = piece_ly[j*6 +: 6];
         end
 end
 
 reg       pc_hit = 1'b0;                             // stage 1: which trophy cell
 reg [3:0] pc_col = 4'd0, pc_row = 4'd0;
 always @(posedge pixclk) begin
-    pc_hit <= bursting && dp_hit;
-    pc_col <= {dp_k[1:0], dp_x[5:4]};
-    pc_row <= {dp_k[3:2], dp_y[5:4]};
+    pc_hit <= bursting && any_piece;
+    pc_col <= {hit_k[1:0], hit_x[5:4]};
+    pc_row <= {hit_k[3:2], hit_y[5:4]};
 end
-wire [31:0] pc_trw = trophy_row(pc_row);
-wire [47:0] pc_tcw = trophy_crack(pc_row);
-wire [1:0]  pc_px  = pc_hit ? pc_trw[(5'd15 - pc_col) * 2 +: 2] : 2'd0;
-wire [2:0]  pc_ck  = pc_tcw[(5'd15 - pc_col) * 3 +: 3];
+wire [31:0] pc_row_pix   = trophy_row(pc_row);
+wire [47:0] pc_row_crack = trophy_crack(pc_row);
+wire [1:0]  pc_pix       = pc_hit ? pc_row_pix[(5'd15 - pc_col) * 2 +: 2] : 2'd0;
+wire [2:0]  pc_crack     = pc_row_crack[(5'd15 - pc_col) * 3 +: 3];
 
-// ---- register everything so it lines up with curr_x ----
-reg       ray_q = 1'b0, vtxt_q = 1'b0, vsh_q = 1'b0, wtxt_q = 1'b0, wsh_q = 1'b0;
-reg       dtxt_q = 1'b0, dsh_q = 1'b0, tcr_q = 1'b0, pcr_q = 1'b0;
-reg [1:0] tro_q = 2'd0, pce_q = 2'd0;
+// ================= Output: register everything so it lines up with curr_x =================
+// *_txt = text, *_sh = its shadow; vic = "VICTORY", def = "DEFEAT", win = the "WINS" line
+reg       ray_q = 1'b0, vic_txt_q = 1'b0, vic_sh_q = 1'b0, win_txt_q = 1'b0, win_sh_q = 1'b0;
+reg       def_txt_q = 1'b0, def_sh_q = 1'b0, trophy_crack_q = 1'b0, piece_crack_q = 1'b0;
+reg [1:0] trophy_q = 2'd0, piece_q = 2'd0;
 always @(posedge pixclk) begin
-    ray_q  <= ray;
-    vtxt_q <= !lost && ((vt >= 9'd20 && vt < 9'd26 && v1) ||
-                        (vt >= 9'd26 && vt < 9'd32 && v2) ||
-                        (vt >= 9'd32 && vt < 9'd38 && v3) ||
-                        (vt >= 9'd38 && v4));
-    vsh_q  <= !lost && (vt >= 9'd38) && v4s;
-    dtxt_q <=  lost && (vt >= 9'd190) && d1;
-    dsh_q  <=  lost && (vt >= 9'd190) && d1s;
-    wtxt_q <= (lost ? (vt >= 9'd230) : (vt >= 9'd70)) && w1;
-    wsh_q  <= (lost ? (vt >= 9'd230) : (vt >= 9'd70)) && w1s;
-    tro_q  <= tro_show ? tpx : 2'd0;
-    tcr_q  <= tro_show && tcr;
-    pce_q  <= pc_px;                                 // stage 2 of the pieces
-    pcr_q  <= pc_ck != 3'd0;                         // all cracks show once it has burst
+    ray_q     <= ray;
+    vic_txt_q <= !lost && ((vic_frame >= 9'd20 && vic_frame < 9'd26 && v1) ||
+                           (vic_frame >= 9'd26 && vic_frame < 9'd32 && v2) ||
+                           (vic_frame >= 9'd32 && vic_frame < 9'd38 && v3) ||
+                           (vic_frame >= 9'd38 && v4));
+    vic_sh_q  <= !lost && (vic_frame >= 9'd38) && v4s;
+    def_txt_q <=  lost && (vic_frame >= 9'd190) && d1;
+    def_sh_q  <=  lost && (vic_frame >= 9'd190) && d1s;
+    win_txt_q <= (lost ? (vic_frame >= 9'd230) : (vic_frame >= 9'd70)) && w1;
+    win_sh_q  <= (lost ? (vic_frame >= 9'd230) : (vic_frame >= 9'd70)) && w1s;
+    trophy_q       <= trophy_show ? cell_pix : 2'd0;
+    trophy_crack_q <= trophy_show && cell_cracked;
+    piece_q        <= pc_pix;                        // stage 2 of the pieces
+    piece_crack_q  <= pc_crack != 3'd0;              // all cracks show once it has burst
 end
 
 // DEFEAT fades in through 4 reds, 6 frames each
-wire [11:0] def_col = (vt < 9'd196) ? 12'h411 : (vt < 9'd202) ? 12'h833 :
-                      (vt < 9'd208) ? 12'hB44 : 12'hE55;
-wire [1:0]  gold_q  = (tro_q != 2'd0) ? tro_q : pce_q;      // whole trophy or a piece
-wire        crk_q   = (tro_q != 2'd0) ? tcr_q : pcr_q;
+wire [11:0] def_col = (vic_frame < 9'd196) ? 12'h411 : (vic_frame < 9'd202) ? 12'h833 :
+                      (vic_frame < 9'd208) ? 12'hB44 : 12'hE55;
+wire [1:0]  gold_q  = (trophy_q != 2'd0) ? trophy_q       : piece_q;         // whole trophy or a piece
+wire        crack_q = (trophy_q != 2'd0) ? trophy_crack_q : piece_crack_q;
 
 // fade: half-dark scene, quarter-dark scene, then the rays (blue to win, red to lose)
-wire [11:0] vic_bg  = (vt < 9'd10) ? ((scene_rgb >> 1) & 12'h777) :
-                      (vt < 9'd20) ? ((scene_rgb >> 2) & 12'h333) :
+wire [11:0] vic_bg  = (vic_frame < 9'd10) ? ((scene_rgb >> 1) & 12'h777) :
+                      (vic_frame < 9'd20) ? ((scene_rgb >> 2) & 12'h333) :
                       lost ? (ray_q ? 12'h311 : 12'h200)
                            : (ray_q ? 12'h137 : 12'h014);
-wire [11:0] vic_rgb = vtxt_q         ? 12'hFD3 :     // gold "VICTORY"
-                      vsh_q          ? 12'h000 :
-                      dtxt_q         ? def_col :     // red "DEFEAT"
-                      dsh_q          ? 12'h000 :
-                      wtxt_q         ? (lost ? 12'hDDD : 12'hFFF) :   // "P1 WINS 5:3"
-                      wsh_q          ? 12'h000 :
-                      (gold_q != 2'd0 && crk_q) ? 12'h111 :           // cracks
+wire [11:0] vic_rgb = vic_txt_q      ? 12'hFD3 :     // gold "VICTORY"
+                      vic_sh_q       ? 12'h000 :
+                      def_txt_q      ? def_col :     // red "DEFEAT"
+                      def_sh_q       ? 12'h000 :
+                      win_txt_q      ? (lost ? 12'hDDD : 12'hFFF) :   // "P1 WINS 5:3"
+                      win_sh_q       ? 12'h000 :
+                      (gold_q != 2'd0 && crack_q) ? 12'h111 :         // cracks
                       gold_q == 2'd1 ? 12'hFB0 :     // gold
                       gold_q == 2'd2 ? 12'hFF8 :     // highlight
                       gold_q == 2'd3 ? 12'hA60 :     // dark gold

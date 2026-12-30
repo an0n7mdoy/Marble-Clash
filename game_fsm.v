@@ -27,22 +27,24 @@
 
 module game_fsm (
     input            clk,
-    input            rst,              // active low
+    input            rst_n,            // active low
     input            player,           // 0 = decides, 1 = copies player 0
     input            tick,             // 60 Hz enable, times COUNT / ROUND / VICT
     input            link_lost,        // no good frame for 50 ms
-    input      [2:0] req_my,           // toggle bits {edit BTND, new game BTNC, pause BTNU}
-    input      [2:0] req_two,          // the other board's toggle bits
-    input      [1:0] my_lives,         // player 0's lives (used by player 0 only)
-    input      [1:0] two_lives,        // player 1's lives, from the link
+    // requests and lives. Only player 0's board acts on them, so there my = player 0
+    input      [2:0] my_req_t,         // toggle bits {edit BTND, new game BTNC, pause BTNU}
+    input      [2:0] opp_req_t,        // the other board's toggle bits
+    input      [1:0] my_lives,
+    input      [1:0] opp_lives,        // from the link
     // last frame from player 0 (used by player 1 only)
     input      [2:0] rx_state,
     input      [8:0] rx_timer,
     input      [5:0] rx_scores,        // {p1_score, p0_score}
     input            rx_match_over,
     input            rx_respawn_t,
+    // game flow
     output reg [2:0] state      = 3'd0,
-    output reg [8:0] timer      = 9'd0,
+    output reg [8:0] timer      = 9'd0,   // ticks left in COUNT / ROUND / VICT
     output reg [2:0] p0_score   = 3'd0,
     output reg [2:0] p1_score   = 3'd0,
     output reg       match_over = 1'b0,   // someone reached 5: next CONTINUE is a new match
@@ -50,17 +52,19 @@ module game_fsm (
 );
     `include "game_states.vh"
 
-    localparam [8:0] T_COUNT = 9'd60,    // 2 s at 60 Hz
-                     T_ROUND = 9'd120,
+    localparam [8:0] T_COUNT = 9'd60,     // 1 s at 60 Hz
+                     T_ROUND = 9'd120,    // 2 s
                      T_VICT  = 9'd300;    // 5 s
-    localparam [2:0] WIN     = 3'd5;
+    localparam [2:0] WIN_SCORE = 3'd5;
 
-    reg  [2:0] my_q = 3'd0, two_q = 3'd0;
-    wire [2:0] req      = (req_my ^ my_q) | (req_two ^ two_q);   // one-clock request pulses
-    wire       pause_rq = req[0];
-    wire       new_rq   = req[1];
-    wire       edit_rq  = req[2];
-    wire       out      = (my_lives == 2'd0) || (two_lives == 2'd0);
+    // One-clock request pulses: a toggle bit that differs from its value one clock ago
+    reg  [2:0] my_req_t_q = 3'd0, opp_req_t_q = 3'd0;
+    wire [2:0] req          = (my_req_t ^ my_req_t_q) | (opp_req_t ^ opp_req_t_q);
+    wire       pause_req    = req[0];
+    wire       new_game_req = req[1];
+    wire       edit_req     = req[2];
+
+    wire       out_of_lives = (my_lives == 2'd0) || (opp_lives == 2'd0);   // either player
 
     // Only data, no state change: every transition is written out in the case below.
     task reset_match;
@@ -73,59 +77,59 @@ module game_fsm (
     endtask
 
     always @(posedge clk) begin
-        my_q  <= req_my;      // every request is seen for one clock, then consumed
-        two_q <= req_two;
+        my_req_t_q  <= my_req_t;    // every request is seen for one clock, then consumed
+        opp_req_t_q <= opp_req_t;
 
-        if (!rst) begin
+        if (!rst_n) begin
             state      <= S_LOST;
             timer      <= 9'd0;
             p0_score   <= 3'd0;
             p1_score   <= 3'd0;
             match_over <= 1'b0;
             respawn_t  <= 1'b0;
-        end else if (player) begin
+        end else if (player) begin                 // player 1: copy player 0
             state      <= link_lost ? S_LOST : rx_state;
             timer      <= rx_timer;
             {p1_score, p0_score} <= rx_scores;
             match_over <= rx_match_over;
             respawn_t  <= rx_respawn_t;
-        end else if (link_lost) begin
+        end else if (link_lost) begin              // player 0 from here on
             state <= S_LOST;
         end else case (state)
             S_LOST:  state <= S_MENU;
 
-            S_MENU:  if (edit_rq)                                 state <= S_EDIT;
-                     else if (new_rq || (pause_rq && match_over)) begin
+            S_MENU:  if (edit_req)          state <= S_EDIT;
+                     else if (new_game_req || (pause_req && match_over)) begin
                          reset_match;
                          state <= S_COUNT;
                          timer <= T_COUNT;
                      end
-                     else if (pause_rq) begin
-                         if (out) respawn_t <= ~respawn_t;        // link dropped mid round-end: finish that round
+                     else if (pause_req) begin
+                         if (out_of_lives) respawn_t <= ~respawn_t;        // link dropped mid round-end: finish that round
                          state <= S_COUNT;
                          timer <= T_COUNT;
                      end
 
-            S_EDIT:  if (edit_rq) begin
+            S_EDIT:  if (edit_req) begin
                          reset_match;
                          state <= S_COUNT;
                          timer <= T_COUNT;
                      end
 
-            S_COUNT: if (pause_rq)          state <= S_MENU;
+            S_COUNT: if (pause_req)          state <= S_MENU;
                      else if (timer == 0)   state <= S_PLAY;
                      else if (tick)         timer <= timer - 9'd1;
 
-            S_PLAY:  if (pause_rq)          state <= S_MENU;
-                     else if (out) begin                          // survivor scores; both out = draw
+            S_PLAY:  if (pause_req)          state <= S_MENU;
+                     else if (out_of_lives) begin                          // survivor scores; both out = draw
                          if (my_lives  != 2'd0) p0_score <= p0_score + 3'd1;
-                         if (two_lives != 2'd0) p1_score <= p1_score + 3'd1;
+                         if (opp_lives != 2'd0) p1_score <= p1_score + 3'd1;
                          state <= S_ROUND;
                          timer <= T_ROUND;
                      end
 
             S_ROUND: if (timer == 0) begin
-                         if (p0_score == WIN || p1_score == WIN) begin
+                         if (p0_score == WIN_SCORE || p1_score == WIN_SCORE) begin
                              state      <= S_VICT;
                              timer      <= T_VICT;
                              match_over <= 1'b1;

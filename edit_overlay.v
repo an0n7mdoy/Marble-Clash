@@ -1,8 +1,11 @@
 `timescale 1ns / 1ps
 
-// Map-config overlay: the "board not connected" warning. (The controls are
-// shown in the info bar.) on = this pixel belongs to the warning (only while
-// map_edit is high); rgb is its colour, mixed over scene_rgb where see-through.
+//////////////////////////////////////////////////////////////////////////////////
+// Module Name: edit_overlay
+// Description: Map-config overlay: the "configuration board not connected" warning. (The
+//   controls are shown in the info bar.) on = this pixel belongs to the warning (only
+//   while map_edit is high); rgb is its colour, mixed over scene_rgb where see-through.
+//////////////////////////////////////////////////////////////////////////////////
 module edit_overlay (
     input         pixclk,
     input  [10:0] nx,                       // next pixel (curr_x + 1)

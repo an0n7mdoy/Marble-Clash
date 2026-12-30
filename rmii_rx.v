@@ -17,22 +17,22 @@ module rmii_rx #(
 
     // Register the PHY outputs straight off the pins, on the falling edge: with
     // ETH_REFCLK at 135 deg the PHY data is not yet stable at the rising edge.
-    reg       dv_n = 0, dv = 0;
-    reg [1:0] d_n  = 0, d  = 0;
+    reg       dv_neg = 0, dv = 0;          // *_neg: caught on the falling edge
+    reg [1:0] d_neg  = 0, d  = 0;
     always @(negedge clk) begin
-        dv_n <= crs_dv;
-        d_n  <= rxd;
+        dv_neg <= crs_dv;
+        d_neg  <= rxd;
     end
     always @(posedge clk) begin            // back to the rising edge
-        dv <= dv_n;
-        d  <= d_n;
+        dv <= dv_neg;
+        d  <= d_neg;
     end
 
     reg [8*BYTES-1:0] sr;                  // received bytes, byte 0 ends up lowest
     reg [31:0]        crc;
-    reg [9:0]         pos    = 0;
+    reg [9:0]         pos    = 0;          // dibit number after the SFD
     reg               armed  = 0;          // line has been idle, ready for a frame
-    reg               active = 0;
+    reg               active = 0;          // receiving a frame
 
     wire [8*BYTES-1:0] sr_next  = {d, sr[8*BYTES-1:2]};     // new dibit in at the top
     wire [31:0]        crc_next = crc32_dibit(crc, d);

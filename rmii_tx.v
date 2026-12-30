@@ -4,11 +4,10 @@ module rmii_tx #(
     parameter N = 46                       // payload bytes (46 is the Ethernet minimum)
 ) (
     input  wire           clk,             // 50 MHz
-    input  wire           start,           // ignored while busy
+    input  wire           start,           // ignored while active (frame and gap)
     input  wire [8*N-1:0] payload,         // byte 0 = payload[7:0]
     output reg            tx_en = 0,       // to PHY: "frame on TXD"
-    output reg  [1:0]     txd   = 0,       // to PHY: 2 bits per clock
-    output wire           busy
+    output reg  [1:0]     txd   = 0        // to PHY: 2 bits per clock
 );
     `include "eth_crc32.vh"
 
@@ -28,8 +27,7 @@ module rmii_tx #(
     reg [8*(HEAD+N)-1:0] sr;               // frame being shifted out
     reg [31:0]           crc;
     reg [9:0]            pos    = 0;       // dibit number within the frame
-    reg                  active = 0;
-    assign busy = active;
+    reg                  active = 0;       // sending a frame, or in the gap after it
 
     always @(posedge clk) begin
         if (!active) begin

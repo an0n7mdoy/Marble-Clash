@@ -489,9 +489,9 @@ Here `u'` and `v'` are the flipped positions, `f` is the lava frame, `w` is the 
 **Step 4: layering.**
 ```
 base    = (code == LAVA) ? lava_px : floor_px
-overlay = (code == PUDDLE) ? puddle_px
-        : (code == SPIKE)  ? spike_px
-        : (code == EDGE)   ? edge_px
+overlay = (code == ICE)  ? ice_px
+        : (code == WALL) ? wall_px
+        : (code == EDGE) ? edge_px
         : 12'h000
 colour  = (overlay != 12'h000) ? overlay : base
 ```

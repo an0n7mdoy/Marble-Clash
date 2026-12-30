@@ -1,25 +1,25 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: pause_menu
-// Description: Pause menu drawn in the middle of the screen: a "MENU" title
-//   and three big buttons (CONTINUE, START NEW GAME, EDIT MAP). Visual only,
-//   the buttons do nothing yet.
+// Description: Pause menu drawn in the middle of the screen: a "MENU" title, the speed
+//   setting and three big buttons (CONTINUE, START NEW GAME, EDIT MAP & RESTART).
+//   Drawing only: top.v and game_fsm act on the board buttons.
 //
 //   Style: bevelled stone buttons (light top-left edge, dark bottom-right edge,
 //   black outline) on the brown panel, to match the stone arena and the brown
 //   info bar. Each button has a round icon on the left showing the board button
-//   that picks it (up arrow = BTN UP, dot = BTN CENTER, down arrow = BTN DOWN),
+//   that picks it (up arrow = BTNU, dot = BTNC, down arrow = BTND),
 //   drawn like the font: white, chunky 4 px pixels, 2 px drop shadow. The label
 //   is centred in the space to its right.
 //
 //   Layout (screen pixels, centred on x = 720):
-//     panel    : x 400 - 1039, y 250 - 679, 6 px dark border
+//     panel    : x 320 - 1119, y 250 - 679, 6 px dark border
 //     title    : "MENU", 32 px tall, y 275, left-aligned with the buttons (x 360)
-//     speed    : yellow right-arrow icon, "SPEED" + 3 bars on the same line,
+//     speed    : yellow right-arrow icon (= BTNR), "SPEED" + 3 bars on the same line,
 //                right-aligned with the buttons (icon x 804 - 851, y 265 - 312,
 //                text x 864 - 1023, bars x 1036 - 1079), bars lit = speed (1..3)
-//     buttons  : x 440 - 999 (560 x 80), tops at y 345, 455, 565
-//     icons    : 48 x 48 (12 x 12 font pixels), x 456 - 503, y = button top + 16
+//     buttons  : x 360 - 1079 (720 x 80), tops at y 345, 455, 565
+//     icons    : 48 x 48 (12 x 12 font pixels), x 376 - 423, y = button top + 16
 //     labels   : centred on x = 752 (the middle of the space right of the icon)
 //
 //   Timing: same as info_bar. Give it the NEXT pixel (nx, curr_y); rgb and on
@@ -31,9 +31,9 @@ module pause_menu (
     input             clk,
     input      [10:0] x,          // pixel to draw next clock (pass nx)
     input      [10:0] y,          // current line (pass curr_y)
-    output reg [11:0] rgb,        // menu colour, 1 clock late
+    input      [1:0]  speed,      // 1..3: how many speed bars are lit (0 = none)
     output reg        on,         // 1 where the menu covers the screen, 1 clock late
-    input      [1:0]  speed       // 1..3: how many speed bars are lit (0 = none)
+    output reg [11:0] rgb         // menu colour, 1 clock late
 );
 
     // ---------- Colours (12-bit RGB) ----------
@@ -63,20 +63,20 @@ module pause_menu (
 
     // ---------- Buttons ----------
     // The buttons never overlap, so work out which one this line is in and
-    // draw that one: ry = position inside it (0..79), btop = its top.
-    wire in_bx = (x >= BX0) && (x < BX1);
-    wire row0  = (y >= BY0) && (y < BY0 + BH);
-    wire row1  = (y >= BY1) && (y < BY1 + BH);
-    wire row2  = (y >= BY2) && (y < BY2 + BH);
-    wire btn   = in_bx && (row0 | row1 | row2);
+    // draw that one: rx / ry = position inside it, btn_top = its top.
+    wire in_bx  = (x >= BX0) && (x < BX1);
+    wire row0   = (y >= BY0) && (y < BY0 + BH);
+    wire row1   = (y >= BY1) && (y < BY1 + BH);
+    wire row2   = (y >= BY2) && (y < BY2 + BH);
+    wire in_btn = in_bx && (row0 | row1 | row2);
 
-    wire [10:0] btop = row0 ? BY0 : row1 ? BY1 : BY2;
-    wire [10:0] rx   = x - BX0;          // 0 .. 559 inside the button
-    wire [10:0] ry   = y - btop;         // 0 .. 79  inside the button
+    wire [10:0] btn_top = row0 ? BY0 : row1 ? BY1 : BY2;
+    wire [10:0] rx      = x - BX0;       // 0 .. 719 inside the button
+    wire [10:0] ry      = y - btn_top;   // 0 .. 79  inside the button
 
-    wire b_out = btn && ((rx < OL) || (rx >= BX1 - BX0 - OL) || (ry < OL) || (ry >= BH - OL));
-    wire b_lo  = btn && ((rx >= BX1 - BX0 - OL - BV) || (ry >= BH - OL - BV));   // bottom / right
-    wire b_hi  = btn && ((rx < OL + BV) || (ry < OL + BV));                      // top / left
+    wire b_out = in_btn && ((rx < OL) || (rx >= BX1 - BX0 - OL) || (ry < OL) || (ry >= BH - OL));
+    wire b_lo  = in_btn && ((rx >= BX1 - BX0 - OL - BV) || (ry >= BH - OL - BV));   // bottom / right
+    wire b_hi  = in_btn && ((rx < OL + BV) || (ry < OL + BV));                      // top / left
 
     // ---------- Icons: same style as the text (white, 4 px pixels, 2 px shadow) ----------
     wire g0_on, g1_on, g2_on, g0_sh, g1_sh, g2_sh;
@@ -114,7 +114,7 @@ module pause_menu (
     menu_icon #(.X0(804), .Y0(265), .KIND(3)) m_gs   (.x(x), .y(y), .on(gs_on));
     menu_icon #(.X0(806), .Y0(267), .KIND(3)) m_gs_s (.x(x), .y(y), .on(gs_sh));
 
-    // Bars: 12 px wide, 4 px apart, 12 / 20 / 28 px tall, standing on the
+    // Bars (k = 0 .. 2): 12 px wide, 4 px apart, 12 / 20 / 28 px tall, standing on the
     // letters' bottom line (y 302) so the tallest is as tall as the text.
     // Bar k is lit when speed > k. Each bar has the same 2 px shadow.
     localparam SBX = 1036, SBY = 303;                                 // left edge, line under the bars
@@ -147,7 +147,7 @@ module pause_menu (
         else if (t0_sh | t1_sh | t2_sh | g0_sh | g1_sh | g2_sh) rgb <= TEXT_SH;    // their shadows
         else if (b_lo)                     rgb <= BTN_LO;
         else if (b_hi)                     rgb <= BTN_HI;
-        else if (btn)                      rgb <= BTN_FACE;
+        else if (in_btn)                      rgb <= BTN_FACE;
         else if (panel_in)                 rgb <= PANEL;
         else                               rgb <= PANEL_EDGE;   // panel border
     end
@@ -166,7 +166,7 @@ module menu_icon #(
     parameter Y0   = 0,
     parameter KIND = 0
 )(
-    input  [10:0] x, 
+    input  [10:0] x,
     input  [10:0] y,
     output        on
 );

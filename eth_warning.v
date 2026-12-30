@@ -1,16 +1,18 @@
 `timescale 1ns / 1ps
 
-// "ETHERNET CABLE / NOT CONNECTED" warning, same look as the map-config
-// "CONFIGURATION BOARD / NOT CONNECTED" one (edit_overlay.v): light red text
-// with a black shadow on a half-transparent dark band in the middle of the arena.
-// Shown only while the game is being played (drawcon decides that with show).
-// on / rgb are lined up with curr_x.
+//////////////////////////////////////////////////////////////////////////////////
+// Module Name: eth_warning
+// Description: "ETHERNET CABLE / NOT CONNECTED" warning, same look as the map-config
+//   "CONFIGURATION BOARD / NOT CONNECTED" one (edit_overlay.v): light red text with a
+//   black shadow on a half-transparent dark band in the middle of the arena.
+//   drawcon decides with show when it may appear. on / rgb are lined up with curr_x.
+//////////////////////////////////////////////////////////////////////////////////
 module eth_warning (
     input         pixclk,
     input  [10:0] nx,                       // next pixel (curr_x + 1)
     input  [10:0] curr_y,
     input         eth_ok,                   // 1 = link up (any clock domain, synced here)
-    input         show,                     // 1 = game is playing, allowed to show
+    input         show,                     // 1 = no other screen is up, allowed to show
     input  [11:0] scene_rgb,                // what would be shown without the warning
     output        on,
     output [11:0] rgb

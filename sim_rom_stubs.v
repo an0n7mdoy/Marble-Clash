@@ -5,8 +5,8 @@ module floor_rom (input clka, input [15:0] addra, output [11:0] douta); assign d
 module lava_rom  (input clka, input [15:0] addra, output [11:0] douta); assign douta = 12'd0; endmodule
 module ice_rom   (input clka, input [15:0] addra, output [11:0] douta); assign douta = 12'd0; endmodule
 module wall_rom  (input clka, input [15:0] addra, output [11:0] douta); assign douta = 12'd0; endmodule
-module marble (input clka, input [15:0] addra, output [11:0] douta,
-               input clkb, input [15:0] addrb, output [11:0] doutb);
+module marble    (input clka, input [15:0] addra, output [11:0] douta,
+                  input clkb, input [15:0] addrb, output [11:0] doutb);
     assign douta = 12'd0;
     assign doutb = 12'd0;
 endmodule

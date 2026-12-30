@@ -1,11 +1,11 @@
 # ------------------------------------------------------------------------------
-# create_project.tcl - build a fresh Vivado project for the marble game,
+# _create_project.tcl - build a fresh Vivado project for the marble game,
 # including the Clocking Wizard and every Block Memory Generator ROM.
 #
 # Run from the repo folder, either:
 #   Vivado GUI : Tools -> Run Tcl Script...  (pick this file)
-#   Tcl console: source C:/path/to/repo/create_project.tcl
-#   Command line: vivado -mode batch -source create_project.tcl
+#   Tcl console: source C:/path/to/repo/_create_project.tcl
+#   Command line: vivado -mode batch -source _create_project.tcl
 #
 # The project is created in <repo>/vivado_proj (deleted and rebuilt each run).
 # ------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ add_files -norecurse [list \
     [file join $root seg7_hex.v]     \
     [file join $root pause_menu.v]   \
     [file join $root map_scanner.v]  \
-	[file join $root eth_warning.v]  \
+    [file join $root eth_warning.v]  \
     [file join $root eth_crc32.vh]   \
     [file join $root game_states.vh] \
 ]
@@ -79,7 +79,7 @@ set_property -dict [list \
 
 # ---------------- Block Memory Generator ROMs ----------------
 # All 12-bit, Always Enabled, NO output register (1 clock of latency).
-# drawcon relies on that 1-clock latency.
+# drawcon and arena_draw rely on that 1-clock latency.
 
 # Single-port ROM: ports clka, addra, douta
 proc make_rom {name depth coe} {
@@ -96,9 +96,9 @@ proc make_rom {name depth coe} {
     ] [get_ips $name]
 }
 
-make_rom floor_rom  6400   [file join $root FLOOR.coe]
-make_rom lava_rom 128000 [file join $root LAVA.coe]    ;# 80 x 1600 = 20 frames of 80 x 80
-make_rom ice_rom 6400   [file join $root ICE.coe]
+make_rom floor_rom 6400   [file join $root FLOOR.coe]
+make_rom lava_rom  128000 [file join $root LAVA.coe]    ;# 80 x 1600 = 20 frames of 80 x 80
+make_rom ice_rom   6400   [file join $root ICE.coe]
 make_rom wall_rom  6400   [file join $root WALL.coe]
 
 # Marble sprite: dual-port ROM (both marbles read it), ports clka/addra/douta + clkb/addrb/doutb
