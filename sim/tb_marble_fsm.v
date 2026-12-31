@@ -9,10 +9,10 @@
 //   that a dead marble never moves, and that a pause changes nothing.
 //   Prints PASS / FAIL for each check and a total at the end.
 //
-//   The accelerometer is replaced by forcing acl_x / acl_y. Outside Vivado:
-//     iverilog -o tb_marble -s tb_marble_fsm tb_marble_fsm.v sim_rom_stubs.v game_top.v \
-//       adxl362_ctrl.v tile_map.v drawcon.v arena_draw.v dash_trail.v round_end_fx.v \
-//       end_screen.v edit_overlay.v info_bar.v pause_menu.v eth_warning.v vga.v && vvp tb_marble
+//   The accelerometer is replaced by forcing acl_x / acl_y. Outside Vivado, run this on one line
+//   from the mem folder (warp.mem and shadow.mem are opened by name only):
+//     iverilog -I ../phys -o tb_marble -s tb_marble_fsm ../sim/tb_marble_fsm.v ../sim/sim_rom_stubs.v ../phys/game_top.v
+//       ../phys/adxl362_ctrl.v ../eth/eth_warning.v ../video/*.v && vvp tb_marble
 //////////////////////////////////////////////////////////////////////////////////
 module tb_marble_fsm;
     `include "game_states.vh"

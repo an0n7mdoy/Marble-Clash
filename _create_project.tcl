@@ -22,42 +22,42 @@ set_property target_language Verilog [current_project]
 
 # ---------------- sources ----------------
 add_files -norecurse [list \
-    [file join $root top.v]          \
-    [file join $root game_top.v]     \
-    [file join $root game_fsm.v]     \
-    [file join $root drawcon.v]      \
-    [file join $root arena_draw.v]   \
-    [file join $root round_end_fx.v] \
-    [file join $root end_screen.v]   \
-    [file join $root dash_trail.v]   \
-    [file join $root edit_overlay.v] \
-    [file join $root tile_map.v]     \
-    [file join $root info_bar.v]     \
-    [file join $root vga.v]          \
-    [file join $root adxl362_ctrl.v] \
-    [file join $root rmii_rx.v]      \
-    [file join $root rmii_tx.v]      \
-    [file join $root seg7_hex.v]     \
-    [file join $root pause_menu.v]   \
-    [file join $root map_scanner.v]  \
-    [file join $root eth_warning.v]  \
-    [file join $root eth_crc32.vh]   \
-    [file join $root game_states.vh] \
+    [file join $root top.v]                \
+    [file join $root phys game_top.v]      \
+    [file join $root phys game_fsm.v]      \
+    [file join $root phys adxl362_ctrl.v]  \
+    [file join $root phys map_scanner.v]   \
+    [file join $root phys game_states.vh]  \
+    [file join $root video drawcon.v]      \
+    [file join $root video arena_draw.v]   \
+    [file join $root video tile_map.v]     \
+    [file join $root video round_end_fx.v] \
+    [file join $root video end_screen.v]   \
+    [file join $root video dash_trail.v]   \
+    [file join $root video edit_overlay.v] \
+    [file join $root video info_bar.v]     \
+    [file join $root video vga.v]          \
+    [file join $root video seg7_hex.v]     \
+    [file join $root video pause_menu.v]   \
+    [file join $root eth rmii_rx.v]        \
+    [file join $root eth rmii_tx.v]        \
+    [file join $root eth eth_warning.v]    \
+    [file join $root eth eth_crc32.vh]     \
 ]
 
 set_property file_type {Verilog Header} [get_files {eth_crc32.vh game_states.vh}]
-set_property include_dirs [list $root] [get_filesets sources_1]
+set_property include_dirs [list [file join $root phys] [file join $root eth]] [get_filesets sources_1]
 set_property top top [get_filesets sources_1]
 
 # ---------------- testbenches ----------------
-add_files -fileset sim_1 -norecurse [file join $root tb_game_fsm.v]
-add_files -fileset sim_1 -norecurse [file join $root tb_marble_fsm.v]   ;# not sim_rom_stubs.v: Vivado has the real ROM IPs
-set_property include_dirs [list $root] [get_filesets sim_1]
+add_files -fileset sim_1 -norecurse [file join $root sim tb_game_fsm.v]
+add_files -fileset sim_1 -norecurse [file join $root sim tb_marble_fsm.v]   ;# not sim_rom_stubs.v: Vivado has the real ROM IPs
+set_property include_dirs [list [file join $root phys] [file join $root eth]] [get_filesets sim_1]
 set_property top tb_game_fsm [get_filesets sim_1]
 
 add_files -fileset constrs_1 -norecurse [file join $root constr.xdc]
-add_files -norecurse [file join $root warp.mem]
-add_files -norecurse [file join $root shadow.mem]
+add_files -norecurse [file join $root mem warp.mem]
+add_files -norecurse [file join $root mem shadow.mem]
 
 # ---------------- Clocking Wizard (clk_wiz_0) ----------------
 # clk_out1 = 50 MHz (system), clk_out2 = 50 MHz @ 135 deg (Ethernet PHY),
@@ -96,10 +96,10 @@ proc make_rom {name depth coe} {
     ] [get_ips $name]
 }
 
-make_rom floor_rom 6400   [file join $root FLOOR.coe]
-make_rom lava_rom  128000 [file join $root LAVA.coe]    ;# 80 x 1600 = 20 frames of 80 x 80
-make_rom ice_rom   6400   [file join $root ICE.coe]
-make_rom wall_rom  6400   [file join $root WALL.coe]
+make_rom floor_rom 6400   [file join $root mem FLOOR.coe]
+make_rom lava_rom  128000 [file join $root mem LAVA.coe]    ;# 80 x 1600 = 20 frames of 80 x 80
+make_rom ice_rom   6400   [file join $root mem ICE.coe]
+make_rom wall_rom  6400   [file join $root mem WALL.coe]
 
 # Marble sprite: dual-port ROM (both marbles read it), ports clka/addra/douta + clkb/addrb/doutb
 create_ip -name blk_mem_gen -vendor xilinx.com -library ip -module_name marble
@@ -115,7 +115,7 @@ set_property -dict [list \
     CONFIG.Register_PortA_Output_of_Memory_Primitives {false}          \
     CONFIG.Register_PortB_Output_of_Memory_Primitives {false}          \
     CONFIG.Load_Init_File                             {true}           \
-    CONFIG.Coe_File                                   [file join $root MARBLE_FINAL.coe] \
+    CONFIG.Coe_File                                   [file join $root mem MARBLE_FINAL.coe] \
     CONFIG.Fill_Remaining_Memory_Locations            {true}           \
     CONFIG.Remaining_Memory_Locations                 {FFF}            \
 ] [get_ips marble]
